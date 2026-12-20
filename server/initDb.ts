@@ -1,12 +1,5 @@
 import { pool } from './db';
 import { hashPassword } from './auth';
-import {
-  buildLinesForTransaction,
-  createJournal,
-  nextNumber,
-  postTransaction,
-  saveTransactionLines,
-} from './accounting';
 
 const SEED_ACCOUNTS: [string, string, string, string, string | null, boolean][] = [
   ['1000', 'Aset', 'asset', 'debit', null, true],
@@ -642,8 +635,6 @@ async function seed(client: any) {
       [code, name, description]
     );
   }
-  const fsMap: Record<string, string> = {};
-  (await client.query('SELECT id, code FROM funding_sources')).rows.forEach((f: any) => (fsMap[f.code] = f.id));
 
   // Categories (parents first, then children)
   for (const [code, name, type, parentCode, coaCode] of SEED_CATEGORIES) {
@@ -664,10 +655,10 @@ async function seed(client: any) {
 
   // Financial accounts (kas & bank)
   const finAccounts: [string, string, string, string | null, string | null, string, string, number, string, string][] = [
-    ['KAS-01', 'Kas Tunai', 'cash', null, null, 'PM. Raudhatussalam Mahato', '1101', 5000000, 'PST', 'Kas tunai operasional pesantren'],
-    ['BNI-01', 'BNI Bendahara 1', 'bank', 'BNI', '0389 4412 1234', 'PM. Raudhatussalam Mahato', '1102', 35000000, 'PST', 'Rekening utama penerimaan SPP dan operasional pesantren'],
-    ['BNI-02', 'BNI Bendahara 2', 'bank', 'BNI', '0389 9928 5678', 'PM. Raudhatussalam Mahato', '1103', 12500000, 'MTS', 'Rekening unit Madrasah Tsanawiyah'],
-    ['BNI-03', 'BNI Bendahara 3', 'bank', 'BNI', '0389 7734 9012', 'PM. Raudhatussalam Mahato', '1104', 8000000, 'MA', 'Rekening unit Madrasah Aliyah'],
+    ['KAS-01', 'Kas Tunai', 'cash', null, null, 'PM. Raudhatussalam Mahato', '1101', 0, 'PST', 'Kas tunai operasional pesantren'],
+    ['BNI-01', 'BNI Bendahara 1', 'bank', 'BNI', '0389 4412 1234', 'PM. Raudhatussalam Mahato', '1102', 0, 'PST', 'Rekening utama penerimaan SPP dan operasional pesantren'],
+    ['BNI-02', 'BNI Bendahara 2', 'bank', 'BNI', '0389 9928 5678', 'PM. Raudhatussalam Mahato', '1103', 0, 'MTS', 'Rekening unit Madrasah Tsanawiyah'],
+    ['BNI-03', 'BNI Bendahara 3', 'bank', 'BNI', '0389 7734 9012', 'PM. Raudhatussalam Mahato', '1104', 0, 'MA', 'Rekening unit Madrasah Aliyah'],
   ];
   for (const [code, name, type, bank, number, holder, coaCode, opening, unitCode, notes] of finAccounts) {
     await client.query(
@@ -676,8 +667,6 @@ async function seed(client: any) {
       [code, name, type, bank, number, holder, accMap[coaCode], opening, unitMap[unitCode], notes]
     );
   }
-  const finMap: Record<string, string> = {};
-  (await client.query('SELECT id, code FROM financial_accounts')).rows.forEach((f: any) => (finMap[f.code] = f.id));
 
   // Profiles
   const profileCount = parseInt((await client.query('SELECT COUNT(*) FROM profiles')).rows[0].count, 10);
@@ -694,12 +683,6 @@ async function seed(client: any) {
       );
     }
   }
-  const profileMap: Record<string, { id: string; name: string; roleCode: string }> = {};
-  (await client.query(
-    `SELECT p.id, p.username, p.full_name, r.code AS role_code FROM profiles p LEFT JOIN roles r ON r.id = p.role_id`
-  )).rows.forEach((p: any) => {
-    profileMap[p.username] = { id: p.id, name: p.full_name, roleCode: p.role_code };
-  });
 
   // System settings
   const settings: [string, any][] = [
@@ -731,164 +714,8 @@ async function seed(client: any) {
     );
   }
 
-  // Seed opening journal & transactions only when transactions table is empty
-  const txCount = parseInt((await client.query('SELECT COUNT(*) FROM transactions')).rows[0].count, 10);
-  if (txCount > 0) return;
-
-  const bendahara = profileMap['bendahara1'] || { id: null, name: 'Bendahara', roleCode: 'bendahara' };
-  const admin = profileMap['admin'] || bendahara;
-  const actor = { id: bendahara.id, name: bendahara.name, roleCode: bendahara.roleCode };
-
-  // Opening journal for non-cash assets, liabilities, and net assets
-  await createJournal(client, {
-    journal_date: '2026-07-01',
-    journal_type: 'adjustment',
-    description: 'Saldo awal piutang, aset tetap, dan kewajiban tahun ajaran 2026/2027',
-    actor,
-    lines: [
-      { account_id: accMap['1201'], debit: 12000000, credit: 0, memo: 'Saldo awal piutang SPP' },
-      { account_id: accMap['1301'], debit: 25000000, credit: 0, memo: 'Saldo awal peralatan dan inventaris' },
-      { account_id: accMap['2101'], debit: 0, credit: 7000000, memo: 'Saldo awal kewajiban lain-lain' },
-      { account_id: accMap['3001'], debit: 0, credit: 30000000, memo: 'Saldo awal aset neto' },
-    ],
-  });
-
-  type SeedTx = {
-    type: 'income' | 'expense' | 'transfer';
-    date: string;
-    amount: number;
-    account: string;
-    dest?: string;
-    category?: string;
-    funding?: string;
-    unit: string;
-    party?: string;
-    ref?: string;
-    desc: string;
-    receipt?: string;
-    status?: 'draft' | 'submitted' | 'posted';
-  };
-  const catalog: SeedTx[] = [
-    { type: 'income', date: '2026-07-05', amount: 18500000, account: 'BNI-01', category: 'INC-01-01', funding: 'FS-02', unit: 'PST', party: 'Rekap Pembayaran Santri Aplikasi', desc: 'Rekap penerimaan SPP Juli 2026', ref: 'RKP-202607' },
-    { type: 'income', date: '2026-07-10', amount: 9200000, account: 'BNI-01', category: 'INC-01-02', funding: 'FS-02', unit: 'PST', party: 'Rekap Uang Makan', desc: 'Rekap penerimaan uang makan Juli 2026', ref: 'RKP-202607-M' },
-    { type: 'income', date: '2026-08-03', amount: 14750000, account: 'BNI-02', category: 'INC-01-01', funding: 'FS-02', unit: 'MTS', party: 'Rekap SPP MTs', desc: 'Rekap penerimaan SPP MTs Agustus 2026' },
-    { type: 'income', date: '2026-08-05', amount: 11200000, account: 'BNI-03', category: 'INC-01-01', funding: 'FS-02', unit: 'MA', party: 'Rekap SPP MA', desc: 'Rekap penerimaan SPP MA Agustus 2026' },
-    { type: 'income', date: '2026-09-01', amount: 5000000, account: 'BNI-01', category: 'INC-02-01', funding: 'FS-05', unit: 'PST', party: 'H. Abdurrahman', desc: 'Donasi pembangunan asrama' },
-    { type: 'income', date: '2026-10-02', amount: 18300000, account: 'BNI-01', category: 'INC-01-01', funding: 'FS-02', unit: 'PST', party: 'Rekap SPP Oktober', desc: 'Rekap penerimaan SPP Oktober 2026' },
-    { type: 'income', date: '2026-11-04', amount: 15000000, account: 'BNI-02', category: 'INC-01-01', funding: 'FS-02', unit: 'MTS', party: 'Rekap SPP MTs November', desc: 'Rekap penerimaan SPP MTs November 2026' },
-    { type: 'income', date: '2026-12-02', amount: 19800000, account: 'BNI-01', category: 'INC-01-01', funding: 'FS-02', unit: 'PST', party: 'Rekap Pembayaran Santri Desember', desc: 'Rekap penerimaan SPP Desember 2026', ref: 'RKP-202612' },
-    { type: 'income', date: '2026-12-03', amount: 15200000, account: 'BNI-02', category: 'INC-01-01', funding: 'FS-02', unit: 'MTS', party: 'Rekap SPP MTs Desember', desc: 'Rekap penerimaan SPP MTs Desember 2026' },
-    { type: 'income', date: '2026-12-04', amount: 8600000, account: 'BNI-01', category: 'INC-01-02', funding: 'FS-02', unit: 'PST', party: 'Rekap Uang Makan Desember', desc: 'Rekap penerimaan uang makan Desember 2026' },
-    { type: 'income', date: '2026-12-05', amount: 2500000, account: 'KAS-01', category: 'INC-02-02', funding: 'FS-05', unit: 'PST', party: 'Kotak Infak Santri', desc: 'Penerimaan infak Jumat pertama Desember' },
-    { type: 'income', date: '2026-12-08', amount: 3750000, account: 'BNI-03', category: 'INC-02-08', funding: 'FS-08', unit: 'MA', party: 'Koperasi Pesantren', desc: 'Bagi hasil unit usaha koperasi pesantren' },
-    { type: 'expense', date: '2026-09-12', amount: 2000000, account: 'BNI-01', category: 'EXP-08-01', funding: 'FS-05', unit: 'PST', party: 'Beasiswa 8 Santri Dhuafa', desc: 'Penyaluran beasiswa santri dhuafa', receipt: 'KW-2026-0091' },
-    { type: 'expense', date: '2026-10-15', amount: 4000000, account: 'BNI-02', category: 'EXP-05-02', funding: 'FS-04', unit: 'MTS', party: 'CV Karya Bangun', desc: 'Renovasi ruang kelas MTs tahap 1', receipt: 'KW-2026-0124' },
-    { type: 'expense', date: '2026-11-20', amount: 600000, account: 'BNI-01', category: 'EXP-01-03', funding: 'FS-01', unit: 'PST', party: 'PT Telkom Indonesia', desc: 'Tagihan internet pesantren November 2026', receipt: 'KW-2026-0148' },
-    { type: 'expense', date: '2026-12-06', amount: 2450000, account: 'BNI-01', category: 'EXP-01-01', funding: 'FS-01', unit: 'PST', party: 'PLN Rokan Hulu', desc: 'Pembayaran listrik pesantren bulan Desember 2026', receipt: 'KW-2026-0151' },
-    { type: 'expense', date: '2026-12-09', amount: 4800000, account: 'KAS-01', category: 'EXP-04-01', funding: 'FS-01', unit: 'PST', party: 'Pasar Mahato', desc: 'Belanja bahan dapur minggu pertama Desember', receipt: 'KW-2026-0158' },
-    { type: 'expense', date: '2026-12-10', amount: 7500000, account: 'BNI-01', category: 'EXP-02-01', funding: 'FS-01', unit: 'PST', party: 'Daftar Gaji Guru Desember', desc: 'Gaji guru bulan Desember 2026', receipt: 'KW-2026-0160' },
-    { type: 'expense', date: '2026-12-12', amount: 850000, account: 'BNI-02', category: 'EXP-01-05', funding: 'FS-01', unit: 'MTS', party: 'Toko Maju Jaya', desc: 'Pembelian ATK untuk ujian semester MTs', receipt: 'KW-2026-0163' },
-    { type: 'expense', date: '2026-12-14', amount: 8500000, account: 'BNI-01', category: 'EXP-07-01', funding: 'FS-04', unit: 'MA', party: 'CV Teknologi Mandiri', desc: 'Pengadaan 8 unit komputer laboratorium MA', receipt: 'KW-2026-0165' },
-    { type: 'expense', date: '2026-12-15', amount: 3200000, account: 'BNI-03', category: 'EXP-03-01', funding: 'FS-03', unit: 'MA', party: 'Penerbit Al-Hikmah', desc: 'Pembelian buku pelajaran semester genap', receipt: 'KW-2026-0167' },
-    { type: 'transfer', date: '2026-12-11', amount: 2000000, account: 'BNI-01', dest: 'KAS-01', unit: 'PST', desc: 'Penarikan tunai untuk kas operasional', ref: 'TRF-20261211' },
-    { type: 'expense', date: '2026-12-18', amount: 600000, account: 'BNI-01', category: 'EXP-01-03', funding: 'FS-01', unit: 'PST', party: 'PT Telkom Indonesia', desc: 'Tagihan internet pesantren Desember 2026', receipt: 'KW-2026-0171', status: 'submitted' },
-    { type: 'expense', date: '2026-12-19', amount: 1250000, account: 'BNI-01', category: 'EXP-04-04', funding: 'FS-01', unit: 'PST', party: 'Katering Lembaga', desc: 'Konsumsi kegiatan evaluasi semester', receipt: 'KW-2026-0173', status: 'draft' },
-  ];
-
-  const prefixes: Record<string, string> = { income: 'TRX-IN', expense: 'TRX-EX', transfer: 'TRF' };
-  for (const item of catalog) {
-    const txNumber = await nextNumber(client, `tx-${item.type}`, prefixes[item.type]);
-    const insertRes = await client.query(
-      `INSERT INTO transactions (
-        transaction_number, transaction_type, transaction_date, unit_id, category_id, funding_source_id,
-        financial_account_id, destination_financial_account_id, amount, party_name, reference_number,
-        description, receipt_number, status, created_by, import_batch
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'draft',$14,$15)
-      RETURNING *`,
-      [
-        txNumber, item.type, item.date, unitMap[item.unit],
-        item.category ? catMap[item.category] : null,
-        item.funding ? fsMap[item.funding] : null,
-        finMap[item.account], item.dest ? finMap[item.dest] : null,
-        item.amount, item.party || null, item.ref || null, item.desc, item.receipt || null,
-        bendahara.id, 'seed-awal',
-      ]
-    );
-    const tx = await client.query(
-      `SELECT t.*, c.coa_account_id AS category_coa, c.category_type AS category_type, c.name AS category_name
-       FROM transactions t LEFT JOIN transaction_categories c ON c.id = t.category_id WHERE t.id = $1`,
-      [insertRes.rows[0].id]
-    );
-    const lines = await buildLinesForTransaction(client, tx.rows[0]);
-    await saveTransactionLines(client, tx.rows[0].id, lines);
-
-    if (item.status === 'submitted') {
-      await client.query(
-        `UPDATE transactions SET status = 'submitted', submitted_by = $1, submitted_at = NOW() WHERE id = $2`,
-        [bendahara.id, tx.rows[0].id]
-      );
-      await client.query(
-        `INSERT INTO approvals (transaction_id, step, status) VALUES ($1, 1, 'pending')`,
-        [tx.rows[0].id]
-      );
-    } else if (item.status === 'draft') {
-      // keep as draft
-    } else {
-      await postTransaction(client, tx.rows[0].id, { id: bendahara.id, name: bendahara.name, roleCode: 'bendahara' });
-    }
-  }
-
-  // Budgets
-  const fiscal = (await client.query(`SELECT id FROM fiscal_years WHERE year_label = '2026/2027'`)).rows[0];
-  const budgetSeed: [string, string, string, [string, number][]][] = [
-    ['BUD-2026-PST', 'Anggaran Pesantren 2026/2027', 'PST', [
-      ['EXP-01', 24000000], ['EXP-02', 30000000], ['EXP-03', 9000000],
-      ['EXP-04', 6000000], ['EXP-06', 5000000], ['EXP-08', 3000000],
-    ]],
-    ['BUD-2026-MTS', 'Anggaran MTs 2026/2027', 'MTS', [
-      ['EXP-01', 5000000], ['EXP-02', 10000000], ['EXP-03', 3000000], ['EXP-04', 2000000],
-    ]],
-    ['BUD-2026-MA', 'Anggaran MA 2026/2027', 'MA', [
-      ['EXP-01', 6000000], ['EXP-02', 11000000], ['EXP-03', 4000000], ['EXP-05', 1000000],
-    ]],
-  ];
-  for (const [number, name, unitCode, details] of budgetSeed) {
-    const total = details.reduce((sum, d) => sum + d[1], 0);
-    const budgetRes = await client.query(
-      `INSERT INTO budgets (budget_number, name, fiscal_year_id, unit_id, total_amount, status, created_by)
-       VALUES ($1,$2,$3,$4,$5,'Aktif',$6) ON CONFLICT (budget_number) DO NOTHING RETURNING id`,
-      [number, name, fiscal.id, unitMap[unitCode], total, admin.id]
-    );
-    if (budgetRes.rows.length > 0) {
-      for (const [catCode, amount] of details) {
-        await client.query(
-          `INSERT INTO budget_details (budget_id, category_id, program_name, amount)
-           VALUES ($1, $2, $3, $4)`,
-          [budgetRes.rows[0].id, catMap[catCode], `Program ${catCode}`, amount]
-        );
-      }
-    }
-  }
-
-  // Assets
-  const assetSeed: [string, string, string, string, number, string, string, string, number, boolean][] = [
-    ['AST-2026-001', 'Komputer Lab Komputer (8 Unit)', 'Komputer', '2026-12-14', 8500000, 'FS-04', 'MA', 'Lab Komputer MA', 4, true],
-    ['AST-2026-002', 'Meja dan Kursi Belajar (50 Set)', 'Meja dan kursi', '2026-07-15', 15000000, 'FS-04', 'MTS', 'Ruang Kelas MTs', 5, true],
-    ['AST-2026-003', 'Kendaraan Operasional (Motor)', 'Kendaraan', '2026-09-01', 18000000, 'FS-01', 'PST', 'Pesantren', 8, false],
-  ];
-  for (const [code, name, category, date, cost, fsCode, unitCode, location, life, dep] of assetSeed) {
-    await client.query(
-      `INSERT INTO assets (asset_code, name, category, acquisition_date, acquisition_cost, funding_source_id, unit_id, location, condition, useful_life_years, salvage_value, accumulated_depreciation, depreciation_enabled, created_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'Baik',$9,0,0,$10,$11) ON CONFLICT (asset_code) DO NOTHING`,
-      [code, name, category, date, cost, fsMap[fsCode], unitMap[unitCode], location, life, dep, admin.id]
-    );
-  }
-
-  await client.query(
-    `INSERT INTO audit_logs (user_id, user_name, action, entity_type, details)
-     VALUES ($1, $2, 'SEED_INITIAL_DATA', 'system', 'Inisialisasi data awal sistem keuangan pesantren.')`,
-    [admin.id, admin.name]
-  );
+  // Note: no demo transactions, journals, budgets, or assets are seeded.
+  // The system starts with configuration data only; balances start at zero.
 }
 
 export async function initDatabase(runMigration = true) {
