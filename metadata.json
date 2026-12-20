@@ -1,6 +1,6 @@
 {
-  "name": "SIMKEU PM. RAUDHATUSSALAM MAHATO",
-  "description": "Sistem Informasi Manajemen Keuangan Pesantren Modern Raudhatussalam Mahato - Dashboard Terpusat Keuangan, Santri, Tagihan, Pembayaran & Laporan Real-Time.",
+  "name": "SIMKEU — Pesantren Modern Raudhatussalam Mahato",
+  "description": "Integrated Pesantren Financial Management System — pencatatan pemasukan dan pengeluaran terstruktur, jurnal otomatis double-entry, kas dan bank multi-rekening, anggaran, aset, dan 17 laporan keuangan.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": []
 }

@@ -9,6 +9,7 @@ import { ImportExcelModal } from './ImportExcelModal';
 import { StudentDetailModal } from './StudentDetailModal';
 import { Student, StudentFilterState, StudentStatsSummary } from '../../types';
 import { initialStudents, initialStudentStats, getClassUnit } from '../../data/studentsData';
+import { api } from '../../services/api';
 
 interface DataSantriViewProps {
   onSuccessToast: (msg: string) => void;
@@ -21,6 +22,23 @@ export const DataSantriView: React.FC<DataSantriViewProps> = ({
 }) => {
   const [students, setStudents] = useState<Student[]>(initialStudents);
   const [stats, setStats] = useState<StudentStatsSummary>(initialStudentStats);
+
+  // Load students from Neon database
+  const loadStudents = React.useCallback(async () => {
+    try {
+      const data = await api.getStudents();
+      if (data && data.length > 0) {
+        setStudents(data);
+        updateStats(data);
+      }
+    } catch (err) {
+      console.warn('API getStudents error:', err);
+    }
+  }, []);
+
+  React.useEffect(() => {
+    loadStudents();
+  }, [loadStudents]);
 
   // Filters state
   const [filters, setFilters] = useState<StudentFilterState>({
@@ -124,7 +142,7 @@ export const DataSantriView: React.FC<DataSantriViewProps> = ({
   };
 
   // Save student (Add / Edit)
-  const handleSaveStudent = (studentData: Omit<Student, 'id' | 'totalTagihan' | 'totalDibayar' | 'totalTunggakan'> & { id?: string }) => {
+  const handleSaveStudent = async (studentData: Omit<Student, 'id' | 'totalTagihan' | 'totalDibayar' | 'totalTunggakan'> & { id?: string }) => {
     if (studentData.id) {
       // Edit existing
       setStudents((prev) =>
@@ -138,6 +156,12 @@ export const DataSantriView: React.FC<DataSantriViewProps> = ({
             : item
         )
       );
+      try {
+        await api.updateStudent(studentData.id, studentData);
+        loadStudents();
+      } catch (err) {
+        console.error('Failed to update student in database:', err);
+      }
       onSuccessToast(`Data santri ${studentData.nama} berhasil diperbarui.`);
     } else {
       // Add new
@@ -145,20 +169,32 @@ export const DataSantriView: React.FC<DataSantriViewProps> = ({
         ...studentData,
         id: `std-${Date.now()}`,
         unit: getClassUnit(studentData.kelas),
-        totalTagihan: 8500000,
-        totalDibayar: 8500000,
+        totalTagihan: 0,
+        totalDibayar: 0,
         totalTunggakan: 0,
       };
       setStudents((prev) => [newStudent, ...prev]);
+      try {
+        await api.createStudent(newStudent);
+        loadStudents();
+      } catch (err) {
+        console.error('Failed to create student in database:', err);
+      }
       onSuccessToast(`Santri baru ${studentData.nama} (NIS: ${studentData.nis}) berhasil ditambahkan.`);
     }
     setEditingStudent(null);
   };
 
   // Delete student
-  const handleDeleteStudent = (student: Student) => {
+  const handleDeleteStudent = async (student: Student) => {
     if (confirm(`Apakah Anda yakin ingin menghapus data santri ${student.nama} (NIS: ${student.nis})?`)) {
       setStudents((prev) => prev.filter((s) => s.id !== student.id));
+      try {
+        await api.deleteStudent(student.id || student.nis);
+        loadStudents();
+      } catch (err) {
+        console.error('Failed to delete student from database:', err);
+      }
       onSuccessToast(`Data santri ${student.nama} telah dihapus.`);
     }
   };

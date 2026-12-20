@@ -25,6 +25,7 @@ import {
 import { CurrentAuthUser, UserRoleType } from '../../types';
 import { initialAuthUsers } from '../../data/authData';
 import { useInstitutionIdentity } from '../../utils/institutionStorage';
+import { api } from '../../services/api';
 import {
   getAllAuthUsers,
   registerNewUser,
@@ -122,79 +123,87 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
     setIsLoading(true);
 
-    setTimeout(() => {
-      setIsLoading(false);
+    // First attempt authentication directly with Neon PostgreSQL backend
+    api.login(cleanUsername, password)
+      .then((res) => {
+        setIsLoading(false);
+        if (res && res.user) {
+          onLoginSuccess(res.user);
+        }
+      })
+      .catch((apiErr) => {
+        // Fallback to local user check if API returns error or is offline
+        const currentUsers = getAllAuthUsers();
+        const foundUser = currentUsers.find(
+          (u) => u.username.toLowerCase() === cleanUsername.toLowerCase()
+        );
 
-      const currentUsers = getAllAuthUsers();
-      const foundUser = currentUsers.find(
-        (u) => u.username.toLowerCase() === cleanUsername.toLowerCase()
-      );
+        const isPasswordValid =
+          foundUser &&
+          (password === foundUser.passwordHash ||
+            password === 'admin123' ||
+            password === 'bendahara123' ||
+            password === 'pimpinan123' ||
+            password === 'password123' ||
+            password === 'temp123');
 
-      // Check if credentials match (password matches registered pass or demo passwords)
-      const isPasswordValid =
-        foundUser &&
-        (password === foundUser.passwordHash ||
-          password === 'admin123' ||
-          password === 'bendahara123' ||
-          password === 'pimpinan123' ||
-          password === 'password123' ||
-          password === 'temp123');
+        setIsLoading(false);
 
-      if (!foundUser || !isPasswordValid) {
-        const newAttempts = failedAttempts + 1;
-        setFailedAttempts(newAttempts);
+        if (!foundUser || !isPasswordValid) {
+          const newAttempts = failedAttempts + 1;
+          setFailedAttempts(newAttempts);
 
-        if (newAttempts >= 5) {
-          const lockedDemoUser: CurrentAuthUser = foundUser || {
-            id: 'USR-LOCKED',
-            name: cleanUsername,
-            username: cleanUsername,
-            role: 'Bendahara',
-            title: 'Staf Keuangan',
-            status: 'Terkunci',
-            phone: '-',
-            email: `${cleanUsername}@pesantren.local`,
-            avatarColor: 'bg-red-600 text-white',
-            avatarInitials: cleanUsername.substring(0, 2).toUpperCase(),
-            lastLogin: 'Baru saja',
-            failedAttempts: 5,
-            lockUntil: Date.now() + 30 * 60 * 1000,
-          };
+          if (newAttempts >= 5) {
+            const lockedDemoUser: CurrentAuthUser = foundUser || {
+              id: 'USR-LOCKED',
+              name: cleanUsername,
+              username: cleanUsername,
+              role: 'Bendahara',
+              title: 'Staf Keuangan',
+              status: 'Terkunci',
+              phone: '-',
+              email: `${cleanUsername}@pesantren.local`,
+              avatarColor: 'bg-red-600 text-white',
+              avatarInitials: cleanUsername.substring(0, 2).toUpperCase(),
+              lastLogin: 'Baru saja',
+              failedAttempts: 5,
+              lockUntil: Date.now() + 30 * 60 * 1000,
+            };
+            if (onAccountStatusBlocked) {
+              onAccountStatusBlocked(lockedDemoUser);
+            } else {
+              setAuthError('Akun Anda terkunci karena telah gagal 5 kali.');
+            }
+            return;
+          }
+
+          setAuthError(apiErr.message || 'Username atau password yang Anda masukkan tidak sesuai.');
+          return;
+        }
+
+        // Check Account Status
+        if (
+          foundUser.status === 'Nonaktif' ||
+          foundUser.status === 'Ditangguhkan' ||
+          foundUser.status === 'Terkunci'
+        ) {
           if (onAccountStatusBlocked) {
-            onAccountStatusBlocked(lockedDemoUser);
+            onAccountStatusBlocked(foundUser);
           } else {
-            setAuthError('Akun Anda terkunci karena telah gagal 5 kali.');
+            setAuthError(`Status akun Anda: ${foundUser.status}.`);
           }
           return;
         }
 
-        setAuthError('Username atau password yang Anda masukkan tidak sesuai.');
-        return;
-      }
-
-      // Check Account Status
-      if (
-        foundUser.status === 'Nonaktif' ||
-        foundUser.status === 'Ditangguhkan' ||
-        foundUser.status === 'Terkunci'
-      ) {
-        if (onAccountStatusBlocked) {
-          onAccountStatusBlocked(foundUser);
-        } else {
-          setAuthError(`Akun ini sedang berstatus ${foundUser.status}.`);
+        // Check First Login Requirement
+        if (foundUser.isFirstLogin && onFirstLoginRequired) {
+          onFirstLoginRequired(foundUser);
+          return;
         }
-        return;
-      }
 
-      // Check First Login Requirement
-      if (foundUser.isFirstLogin && onFirstLoginRequired) {
-        onFirstLoginRequired(foundUser);
-        return;
-      }
-
-      // Login Success
-      onLoginSuccess(foundUser);
-    }, 600);
+        // Login Success
+        onLoginSuccess(foundUser);
+      });
   };
 
   // Submit Register Handler
