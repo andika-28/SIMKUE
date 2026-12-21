@@ -622,6 +622,12 @@ async function seed(client: any) {
     ['FS-06', 'Bantuan Pemerintah', 'Bantuan pemerintah dan lembaga resmi'],
     ['FS-07', 'Dana Yayasan', 'Dukungan dana yayasan'],
     ['FS-08', 'Lainnya', 'Sumber dana lainnya'],
+    ['FS-09', 'Uang SPP', 'Sumber dana dari iuran SPP santri'],
+    ['FS-10', 'Uang Makan', 'Sumber dana dari iuran uang makan santri'],
+    ['FS-11', 'Uang Listrik', 'Sumber dana dari iuran uang listrik santri'],
+    ['FS-12', 'Uang Pembangunan', 'Sumber dana dari iuran uang pembangunan santri'],
+    ['FS-13', 'Uang Kegiatan', 'Sumber dana dari iuran uang kegiatan santri'],
+    ['FS-14', 'Uang Kertas', 'Sumber dana dari iuran uang kertas santri'],
   ];
   for (const [code, name, description] of fundingSources) {
     await client.query(
