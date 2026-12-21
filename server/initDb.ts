@@ -170,6 +170,7 @@ const PERMISSIONS: [string, string, string][] = [
   ['categories.manage', 'Mengelola kategori keuangan', 'Master Data'],
   ['units.manage', 'Mengelola unit organisasi', 'Master Data'],
   ['funding_sources.manage', 'Mengelola sumber dana', 'Master Data'],
+  ['expense_users.manage', 'Mengelola unit pengguna dana', 'Master Data'],
   ['budgets.view', 'Melihat anggaran', 'Anggaran'],
   ['budgets.manage', 'Mengelola anggaran', 'Anggaran'],
   ['assets.view', 'Melihat aset', 'Aset'],
@@ -189,7 +190,7 @@ const ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
   bendahara: [
     'dashboard.view', 'transactions.view', 'transactions.create', 'transactions.submit',
     'transactions.reverse', 'journals.view', 'journals.create', 'ledger.view', 'accounts.view',
-    'cashbank.view', 'cashbank.manage', 'reconciliation.manage', 'categories.manage', 'budgets.view',
+    'cashbank.view', 'cashbank.manage', 'reconciliation.manage', 'categories.manage', 'expense_users.manage', 'budgets.view',
     'budgets.manage', 'assets.view', 'assets.manage', 'approvals.view', 'reports.view', 'reports.export',
     'attachments.manage',
   ],
@@ -330,6 +331,17 @@ async function createSchema(client: any) {
       created_at TIMESTAMPTZ DEFAULT NOW(),
       updated_at TIMESTAMPTZ DEFAULT NOW()
     )`,
+    `CREATE TABLE IF NOT EXISTS expense_users (
+      id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      code VARCHAR(30) UNIQUE NOT NULL,
+      name VARCHAR(150) NOT NULL,
+      user_type VARCHAR(30) NOT NULL DEFAULT 'panitia' CHECK (user_type IN ('panitia','instansi','bagian','lainnya')),
+      unit_id UUID REFERENCES organizational_units(id) ON DELETE SET NULL,
+      description TEXT,
+      is_active BOOLEAN DEFAULT TRUE,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    )`,
     `CREATE TABLE IF NOT EXISTS document_sequences (
       key VARCHAR(60) PRIMARY KEY,
       last_number INT NOT NULL DEFAULT 0
@@ -342,6 +354,7 @@ async function createSchema(client: any) {
       unit_id UUID REFERENCES organizational_units(id) ON DELETE SET NULL,
       category_id UUID REFERENCES transaction_categories(id) ON DELETE SET NULL,
       funding_source_id UUID REFERENCES funding_sources(id) ON DELETE SET NULL,
+      expense_user_id UUID REFERENCES expense_users(id) ON DELETE SET NULL,
       financial_account_id UUID REFERENCES financial_accounts(id) ON DELETE SET NULL,
       destination_financial_account_id UUID REFERENCES financial_accounts(id) ON DELETE SET NULL,
       amount NUMERIC(18,2) NOT NULL CHECK (amount > 0),
@@ -364,10 +377,12 @@ async function createSchema(client: any) {
       created_at TIMESTAMPTZ DEFAULT NOW(),
       updated_at TIMESTAMPTZ DEFAULT NOW()
     )`,
+    `ALTER TABLE transactions ADD COLUMN IF NOT EXISTS expense_user_id UUID REFERENCES expense_users(id) ON DELETE SET NULL`,
     `CREATE INDEX IF NOT EXISTS idx_transactions_date ON transactions(transaction_date DESC)`,
     `CREATE INDEX IF NOT EXISTS idx_transactions_status ON transactions(status)`,
     `CREATE INDEX IF NOT EXISTS idx_transactions_type ON transactions(transaction_type)`,
     `CREATE INDEX IF NOT EXISTS idx_transactions_unit ON transactions(unit_id)`,
+    `CREATE INDEX IF NOT EXISTS idx_transactions_expense_user ON transactions(expense_user_id)`,
     `CREATE INDEX IF NOT EXISTS idx_transactions_category ON transactions(category_id)`,
     `CREATE TABLE IF NOT EXISTS transaction_lines (
       id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -466,6 +481,7 @@ async function createSchema(client: any) {
       acquisition_date DATE,
       acquisition_cost NUMERIC(18,2) NOT NULL DEFAULT 0,
       funding_source_id UUID REFERENCES funding_sources(id) ON DELETE SET NULL,
+      expense_user_id UUID REFERENCES expense_users(id) ON DELETE SET NULL,
       unit_id UUID REFERENCES organizational_units(id) ON DELETE SET NULL,
       location VARCHAR(180),
       condition VARCHAR(40) DEFAULT 'Baik',

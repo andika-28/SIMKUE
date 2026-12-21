@@ -25,6 +25,7 @@ const actorFrom = (req: Request): ActorLike => {
 const SELECT_TX = `
   SELECT t.*,
          u.name AS unit_name,
+         eu.name AS expense_user_name, eu.code AS expense_user_code, eu.user_type AS expense_user_type,
          c.name AS category_name, c.code AS category_code, p.name AS category_parent_name,
          fs.name AS funding_source_name,
          fa.name AS financial_account_name, df.name AS destination_account_name,
@@ -33,6 +34,7 @@ const SELECT_TX = `
          (SELECT COUNT(*)::int FROM attachments at WHERE at.transaction_id = t.id) AS attachment_count
   FROM transactions t
   LEFT JOIN organizational_units u ON u.id = t.unit_id
+  LEFT JOIN expense_users eu ON eu.id = t.expense_user_id
   LEFT JOIN transaction_categories c ON c.id = t.category_id
   LEFT JOIN transaction_categories p ON p.id = c.parent_id
   LEFT JOIN funding_sources fs ON fs.id = t.funding_source_id
@@ -52,6 +54,10 @@ function mapTx(t: any) {
     transactionDate: t.transaction_date ? String(t.transaction_date).slice(0, 10) : null,
     unitId: t.unit_id,
     unitName: t.unit_name,
+    expenseUserId: t.expense_user_id,
+    expenseUserName: t.expense_user_name,
+    expenseUserCode: t.expense_user_code,
+    expenseUserType: t.expense_user_type,
     categoryId: t.category_id,
     categoryName: t.category_name,
     categoryCode: t.category_code,
@@ -99,7 +105,7 @@ async function getApprovalRequired() {
 transactionsRouter.get('/transactions', async (req: Request, res: Response) => {
   try {
     const {
-      type, status, from, to, unit_id, category_id, funding_source_id, account_id,
+      type, status, from, to, unit_id, expense_user_id, category_id, funding_source_id, account_id,
       search, limit, include_reversed,
     } = req.query as Record<string, string>;
 
@@ -115,6 +121,7 @@ transactionsRouter.get('/transactions', async (req: Request, res: Response) => {
     if (from) add('t.transaction_date >= ?::date', from);
     if (to) add('t.transaction_date <= ?::date', to);
     if (unit_id && unit_id !== 'all') add('t.unit_id = ?', unit_id);
+    if (expense_user_id && expense_user_id !== 'all') add('t.expense_user_id = ?', expense_user_id);
     if (category_id && category_id !== 'all') add('t.category_id = ?', category_id);
     if (funding_source_id && funding_source_id !== 'all') add('t.funding_source_id = ?', funding_source_id);
     if (account_id && account_id !== 'all') {
@@ -124,7 +131,7 @@ transactionsRouter.get('/transactions', async (req: Request, res: Response) => {
     if (search) {
       params.push(`%${search}%`);
       const idx = params.length;
-      where.push(`(t.transaction_number ILIKE $${idx} OR t.description ILIKE $${idx} OR t.party_name ILIKE $${idx} OR t.reference_number ILIKE $${idx} OR t.receipt_number ILIKE $${idx})`);
+      where.push(`(t.transaction_number ILIKE $${idx} OR t.description ILIKE $${idx} OR t.party_name ILIKE $${idx} OR t.reference_number ILIKE $${idx} OR t.receipt_number ILIKE $${idx} OR eu.name ILIKE $${idx} OR eu.code ILIKE $${idx})`);
     }
     (void include_reversed);
 
@@ -226,7 +233,8 @@ interface CreateTxInput {
   type?: string;
   transactionDate?: string;
   date?: string;
-  unitId?: string;
+  unitId?: string | null;
+  expenseUserId?: string | null;
   categoryId?: string;
   fundingSourceId?: string;
   financialAccountId?: string;
@@ -274,6 +282,13 @@ async function createTransactionInternal(
   const faRes = await client.query('SELECT * FROM financial_accounts WHERE id = $1', [input.financialAccountId]);
   if (faRes.rows.length === 0) throw new Error('Rekening keuangan tidak ditemukan.');
   if (faRes.rows[0].status !== 'Aktif') throw new Error('Rekening keuangan tidak aktif.');
+
+  const expenseUserId = type === 'expense' && input.expenseUserId ? input.expenseUserId : null;
+  if (expenseUserId) {
+    const euRes = await client.query('SELECT id, is_active FROM expense_users WHERE id = $1', [expenseUserId]);
+    if (euRes.rows.length === 0) throw new Error('Unit pengguna dana tidak ditemukan.');
+    if (!euRes.rows[0].is_active) throw new Error('Unit pengguna dana sudah dinonaktifkan.');
+  }
   if (type === 'transfer') {
     const destRes = await client.query('SELECT * FROM financial_accounts WHERE id = $1', [input.destinationFinancialAccountId]);
     if (destRes.rows.length === 0) throw new Error('Rekening tujuan tidak ditemukan.');
@@ -295,13 +310,13 @@ async function createTransactionInternal(
 
   const insertRes = await client.query(
     `INSERT INTO transactions (
-      transaction_number, transaction_type, transaction_date, unit_id, category_id, funding_source_id,
+      transaction_number, transaction_type, transaction_date, unit_id, expense_user_id, category_id, funding_source_id,
       financial_account_id, destination_financial_account_id, amount, party_name, reference_number,
       description, receipt_number, status, idempotency_key, import_batch, created_by
-    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'draft',$14,$15,$16)
+    ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,'draft',$15,$16,$17)
     RETURNING *`,
     [
-      txNumber, type, txDate, input.unitId || null, input.categoryId || null, input.fundingSourceId || null,
+      txNumber, type, txDate, input.unitId || null, expenseUserId, input.categoryId || null, input.fundingSourceId || null,
       input.financialAccountId, input.destinationFinancialAccountId || null, amount,
       input.partyName || null, input.referenceNumber || input.reference || null, description,
       input.receiptNumber || input.receipt || null, idemKey, input.importBatch || null, actor.id,
@@ -413,6 +428,7 @@ transactionsRouter.post(
         // Resolve reference maps once
         const cats = (await client.query('SELECT id, code, name, category_type FROM transaction_categories')).rows;
         const units = (await client.query('SELECT id, code, name FROM organizational_units')).rows;
+        const expUsers = (await client.query('SELECT id, code, name FROM expense_users')).rows;
         const funds = (await client.query('SELECT id, code, name FROM funding_sources')).rows;
         const fins = (await client.query('SELECT id, code, name FROM financial_accounts')).rows;
         const findByIdOrCode = (list: any[], code: any, id: any) =>
@@ -430,6 +446,9 @@ transactionsRouter.post(
           const amount = Number(row.amount || row.nominal || 0);
           const cat = findByIdOrCode(cats, row.categoryCode || row.kode_kategori || row.category, row.categoryId);
           const unit = findByIdOrCode(units, row.unitCode || row.unit || row.kode_unit, row.unitId);
+          const expUser = type === 'expense'
+            ? findByIdOrCode(expUsers, row.expenseUserCode || row.expenseUser || row.unit_pengguna || row.pengguna_dana || row.panitia || row.kode_pengguna_dana, row.expenseUserId)
+            : null;
           const fund = findByIdOrCode(funds, row.fundingSourceCode || row.sumber_dana || row.funding || row.kode_sumber_dana, row.fundingSourceId);
           const fin = findByIdOrCode(fins, row.accountCode || row.rekening || row.account || row.kode_rekening, row.financialAccountId);
           const party = row.partyName || row.pihak || row.party || '';
@@ -457,6 +476,7 @@ transactionsRouter.post(
                 transactionDate: toDateOnly(date),
                 categoryId: cat.id,
                 unitId: unit?.id,
+                expenseUserId: expUser?.id || null,
                 fundingSourceId: fund?.id,
                 financialAccountId: fin.id,
                 amount,
@@ -498,20 +518,28 @@ transactionsRouter.put(
           throw new Error('Hanya transaksi berstatus Draft atau Ditolak yang dapat diubah. Gunakan jurnal pembalik untuk transaksi posted.');
         }
         const b = req.body;
+        const nextExpenseUserId = cur.transaction_type === 'expense'
+          ? (b.expenseUserId !== undefined ? b.expenseUserId || null : cur.expense_user_id)
+          : null;
+        if (nextExpenseUserId) {
+          const euRes = await client.query('SELECT id FROM expense_users WHERE id = $1', [nextExpenseUserId]);
+          if (euRes.rows.length === 0) throw new Error('Unit pengguna dana tidak ditemukan.');
+        }
         await client.query(
           `UPDATE transactions SET
             transaction_date = COALESCE($1, transaction_date),
-            unit_id = $2, category_id = COALESCE($3, category_id), funding_source_id = $4,
-            financial_account_id = COALESCE($5, financial_account_id),
-            destination_financial_account_id = $6,
-            amount = COALESCE($7, amount), party_name = COALESCE($8, party_name),
-            reference_number = COALESCE($9, reference_number), description = COALESCE($10, description),
-            receipt_number = COALESCE($11, receipt_number), status = 'draft',
-            updated_by = $12, updated_at = NOW()
-           WHERE id = $13`,
+            unit_id = $2, expense_user_id = $3, category_id = COALESCE($4, category_id), funding_source_id = $5,
+            financial_account_id = COALESCE($6, financial_account_id),
+            destination_financial_account_id = $7,
+            amount = COALESCE($8, amount), party_name = COALESCE($9, party_name),
+            reference_number = COALESCE($10, reference_number), description = COALESCE($11, description),
+            receipt_number = COALESCE($12, receipt_number), status = 'draft',
+            updated_by = $13, updated_at = NOW()
+           WHERE id = $14`,
           [
             b.transactionDate ? toDateOnly(b.transactionDate) : null,
             b.unitId !== undefined ? b.unitId || null : cur.unit_id,
+            nextExpenseUserId,
             b.categoryId || null,
             b.fundingSourceId !== undefined ? b.fundingSourceId || null : cur.funding_source_id,
             b.financialAccountId || null,

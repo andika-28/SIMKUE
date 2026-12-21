@@ -3,7 +3,7 @@ import {
   LayoutDashboard, ArrowDownLeft, ArrowUpRight, ArrowLeftRight, BookOpen, Library, Landmark,
   Network, Tags, Wallet, Building2, PiggyBank, Package, Clock, Paperclip, FileBarChart,
   ShieldCheck, History, Settings, LogOut, KeyRound, Menu, X, RefreshCw, ChevronRight,
-  Menu as MenuIcon, CheckCircle2, AlertCircle, Search,
+  Menu as MenuIcon, CheckCircle2, AlertCircle, Search, Users,
 } from 'lucide-react';
 import { financeApi } from './api';
 import { FinanceUser, MasterData } from './types';
@@ -20,11 +20,12 @@ import { ApprovalsView } from './views/ApprovalsView';
 import { AssetsView } from './views/AssetsView';
 import { ReportsView } from './views/ReportsView';
 import { UsersView } from './views/UsersView';
-import { CategoriesView, FundingSourcesView, UnitsView, CoaView } from './views/MasterViews';
+import { CategoriesView, FundingSourcesView, UnitsView, ExpenseUsersView, CoaView } from './views/MasterViews';
 import { AttachmentsView, AuditTrailView, SettingsView } from './views/MiscViews';
 
 interface NavItem {
   id: string;
+  slug: string;
   label: string;
   icon: React.ComponentType<{ className?: string }>;
   group: string;
@@ -35,96 +36,113 @@ interface NavItem {
 
 const ALL_NAV: NavItem[] = [
   {
-    id: 'Dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'UTAMA',
+    id: 'Dashboard', slug: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'UTAMA',
     title: 'Dashboard Keuangan', subtitle: 'Ringkasan saldo, arus pemasukan & pengeluaran, grafik, dan informasi keuangan terkini.',
   },
   {
-    id: 'Pemasukan', label: 'Transaksi Pemasukan', icon: ArrowDownLeft, group: 'TRANSAKSI',
+    id: 'Pemasukan', slug: '/pemasukan', label: 'Transaksi Pemasukan', icon: ArrowDownLeft, group: 'TRANSAKSI',
     title: 'Transaksi Pemasukan', subtitle: 'Pencatatan penerimaan agregat berdasarkan tanggal, kategori, sumber dana, unit, dan rekening penerimaan.',
     visible: (u) => hasPermission(u.permissions, 'transactions.view', u.roleCode),
   },
   {
-    id: 'Pengeluaran', label: 'Transaksi Pengeluaran', icon: ArrowUpRight, group: 'TRANSAKSI',
+    id: 'Pengeluaran', slug: '/pengeluaran', label: 'Transaksi Pengeluaran', icon: ArrowUpRight, group: 'TRANSAKSI',
     title: 'Transaksi Pengeluaran', subtitle: 'Pencatatan pengeluaran terperinci berdasarkan kebutuhan operasional, pendidikan, pembangunan, SDM, dan kegiatan.',
     visible: (u) => hasPermission(u.permissions, 'transactions.view', u.roleCode),
   },
   {
-    id: 'Transfer Antar Rekening', label: 'Transfer Antar Rekening', icon: ArrowLeftRight, group: 'TRANSAKSI',
+    id: 'Transfer Antar Rekening', slug: '/transfer', label: 'Transfer Antar Rekening', icon: ArrowLeftRight, group: 'TRANSAKSI',
     title: 'Transfer Antar Rekening', subtitle: 'Pemindahan saldo antar rekening kas/bank tanpa memengaruhi pemasukan dan pengeluaran lembaga.',
     visible: (u) => hasPermission(u.permissions, 'transactions.view', u.roleCode),
   },
   {
-    id: 'Jurnal Umum', label: 'Jurnal Umum', icon: BookOpen, group: 'AKUNTANSI',
+    id: 'Jurnal Umum', slug: '/jurnal-umum', label: 'Jurnal Umum', icon: BookOpen, group: 'AKUNTANSI',
     title: 'Jurnal Umum', subtitle: 'Jurnal double-entry otomatis dan manual yang selalu seimbang antara debit dan kredit.',
     visible: (u) => hasPermission(u.permissions, 'journals.view', u.roleCode),
   },
   {
-    id: 'Buku Besar', label: 'Buku Besar', icon: Library, group: 'AKUNTANSI',
+    id: 'Buku Besar', slug: '/buku-besar', label: 'Buku Besar', icon: Library, group: 'AKUNTANSI',
     title: 'Buku Besar', subtitle: 'Saldo awal, mutasi debit/kredit, saldo akhir, dan detail transaksi sumber per akun COA.',
     visible: (u) => hasPermission(u.permissions, 'ledger.view', u.roleCode),
   },
   {
-    id: 'Kas dan Bank', label: 'Kas dan Bank', icon: Landmark, group: 'AKUNTANSI',
+    id: 'Kas dan Bank', slug: '/kas-bank', label: 'Kas dan Bank', icon: Landmark, group: 'AKUNTANSI',
     title: 'Kas dan Bank', subtitle: 'Pengelolaan banyak rekening, mutasi, penyesuaian saldo melalui jurnal, dan rekonsiliasi bank.',
     visible: (u) => hasPermission(u.permissions, 'cashbank.view', u.roleCode),
   },
   {
-    id: 'Chart of Accounts', label: 'Chart of Accounts (COA)', icon: Network, group: 'AKUNTANSI',
+    id: 'Chart of Accounts', slug: '/coa', label: 'Chart of Accounts (COA)', icon: Network, group: 'AKUNTANSI',
     title: 'Chart of Accounts (COA)', subtitle: 'Struktur akun akuntansi yang dapat dikonfigurasi berdasarkan kelompok aset, kewajiban, aset neto, pendapatan, dan beban.',
     visible: (u) => hasPermission(u.permissions, 'accounts.view', u.roleCode),
   },
   {
-    id: 'Kategori Keuangan', label: 'Kategori Keuangan', icon: Tags, group: 'MASTER DATA',
+    id: 'Kategori Keuangan', slug: '/kategori-keuangan', label: 'Kategori Keuangan', icon: Tags, group: 'MASTER DATA',
     title: 'Kategori Keuangan', subtitle: 'Kategori dan subkategori pemasukan dan pengeluaran beserta pemetaan akun COA-nya.',
   },
   {
-    id: 'Sumber Dana', label: 'Sumber Dana', icon: Wallet, group: 'MASTER DATA',
+    id: 'Sumber Dana', slug: '/sumber-dana', label: 'Sumber Dana', icon: Wallet, group: 'MASTER DATA',
     title: 'Sumber Dana', subtitle: 'Asal dana penerimaan dan sumber anggaran pengeluaran.',
   },
   {
-    id: 'Unit Organisasi', label: 'Unit Organisasi', icon: Building2, group: 'MASTER DATA',
+    id: 'Unit Organisasi', slug: '/unit-organisasi', label: 'Unit Organisasi', icon: Building2, group: 'MASTER DATA',
     title: 'Unit Organisasi', subtitle: 'Struktur unit organisasi pesantren yang fleksibel dan dapat ditambah.',
   },
   {
-    id: 'Anggaran', label: 'Anggaran', icon: PiggyBank, group: 'PERENCANAAN & ASET',
+    id: 'Unit Pengguna Dana', slug: '/unit-pengguna', label: 'Unit Pengguna Dana', icon: Users, group: 'MASTER DATA',
+    title: 'Unit Pengguna Dana', subtitle: 'Daftar panitia, instansi, dan bagian pengguna dana khusus untuk pencatatan pengeluaran.',
+  },
+  {
+    id: 'Anggaran', slug: '/anggaran', label: 'Anggaran', icon: PiggyBank, group: 'PERENCANAAN & ASET',
     title: 'Anggaran', subtitle: 'Anggaran tahunan per unit, kategori, dan program beserta realisasi dan peringatan penyerapan.',
     visible: (u) => hasPermission(u.permissions, 'budgets.view', u.roleCode),
   },
   {
-    id: 'Aset dan Inventaris', label: 'Aset dan Inventaris', icon: Package, group: 'PERENCANAAN & ASET',
+    id: 'Aset dan Inventaris', slug: '/aset-inventaris', label: 'Aset dan Inventaris', icon: Package, group: 'PERENCANAAN & ASET',
     title: 'Aset dan Inventaris', subtitle: 'Pencatatan aset tetap, kondisi, lokasi, sumber dana, dan penyusutan opsional.',
     visible: (u) => hasPermission(u.permissions, 'assets.view', u.roleCode),
   },
   {
-    id: 'Persetujuan', label: 'Persetujuan Transaksi', icon: Clock, group: 'KONTROL & AUDIT',
+    id: 'Persetujuan', slug: '/persetujuan', label: 'Persetujuan Transaksi', icon: Clock, group: 'KONTROL & AUDIT',
     title: 'Persetujuan Transaksi', subtitle: 'Alur Draft → Diajukan → Disetujui/Ditolak → Diposting ke jurnal.',
     visible: (u) => hasPermission(u.permissions, 'approvals.view', u.roleCode),
   },
   {
-    id: 'Dokumen dan Lampiran', label: 'Dokumen dan Lampiran', icon: Paperclip, group: 'KONTROL & AUDIT',
+    id: 'Dokumen dan Lampiran', slug: '/dokumen-lampiran', label: 'Dokumen dan Lampiran', icon: Paperclip, group: 'KONTROL & AUDIT',
     title: 'Dokumen dan Lampiran', subtitle: 'Arsip privat bukti pendukung transaksi yang dapat ditelusuri sampai transaksi sumbernya.',
   },
   {
-    id: 'Laporan Keuangan', label: 'Laporan Keuangan', icon: FileBarChart, group: 'LAPORAN',
+    id: 'Laporan Keuangan', slug: '/laporan-keuangan', label: 'Laporan Keuangan', icon: FileBarChart, group: 'LAPORAN',
     title: 'Laporan Keuangan', subtitle: '17 laporan wajib siap ekspor PDF, Excel, dan CSV dengan filter periode, unit, rekening, dan kategori.',
     visible: (u) => hasPermission(u.permissions, 'reports.view', u.roleCode),
   },
   {
-    id: 'Pengguna dan Hak Akses', label: 'Pengguna dan Hak Akses', icon: ShieldCheck, group: 'SISTEM',
+    id: 'Pengguna dan Hak Akses', slug: '/pengguna-hak-akses', label: 'Pengguna dan Hak Akses', icon: ShieldCheck, group: 'SISTEM',
     title: 'Pengguna dan Hak Akses', subtitle: 'Manajemen pengguna, role-based access control, dan pembatasan unit.',
     visible: (u) => u.roleCode === 'super_admin',
   },
   {
-    id: 'Audit Trail', label: 'Audit Trail', icon: History, group: 'SISTEM',
+    id: 'Audit Trail', slug: '/audit-trail', label: 'Audit Trail', icon: History, group: 'SISTEM',
     title: 'Audit Trail', subtitle: 'Jejak audit seluruh aktivitas penting yang tidak dapat diubah atau dihapus.',
     visible: (u) => u.roleCode === 'super_admin' || hasPermission(u.permissions, 'audit.view', u.roleCode),
   },
   {
-    id: 'Pengaturan Sistem', label: 'Pengaturan Sistem', icon: Settings, group: 'SISTEM',
+    id: 'Pengaturan Sistem', slug: '/pengaturan-sistem', label: 'Pengaturan Sistem', icon: Settings, group: 'SISTEM',
     title: 'Pengaturan Sistem', subtitle: 'Identitas pesantren, tahun buku, alur persetujuan, dan parameter peringatan keuangan.',
     visible: (u) => u.roleCode === 'super_admin',
   },
 ];
+
+function normalizePath(pathname: string): string {
+  const cleaned = pathname.toLowerCase().replace(/\/+$/, '');
+  return cleaned || '/';
+}
+
+function findNavByPath(pathname: string, items: NavItem[]): NavItem {
+  const norm = normalizePath(pathname);
+  if (norm === '/' || norm === '/login' || norm === '/dashboard') {
+    return items.find((i) => i.id === 'Dashboard') || items[0];
+  }
+  return items.find((i) => i.slug === norm) || items[0];
+}
 
 export function FinanceApp({
   user, onLogout,
@@ -132,10 +150,14 @@ export function FinanceApp({
   user: FinanceUser;
   onLogout: () => void;
 }) {
+  const navItems = useMemo(
+    () => ALL_NAV.filter((item) => !item.visible || item.visible(user)),
+    [user]
+  );
   const [master, setMaster] = useState<MasterData | null>(null);
   const [masterLoading, setMasterLoading] = useState(true);
   const [masterError, setMasterError] = useState<string | null>(null);
-  const [activeNav, setActiveNav] = useState('Dashboard');
+  const [activeNav, setActiveNav] = useState(() => findNavByPath(window.location.pathname, navItems).id);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [passwordOpen, setPasswordOpen] = useState(false);
@@ -158,10 +180,6 @@ export function FinanceApp({
 
   useEffect(() => { refreshMaster(); }, [refreshMaster]);
 
-  const navItems = useMemo(
-    () => ALL_NAV.filter((item) => !item.visible || item.visible(user)),
-    [user]
-  );
   const navGroups = useMemo(() => {
     const groups: { group: string; items: NavItem[] }[] = [];
     for (const item of navItems) {
@@ -174,11 +192,34 @@ export function FinanceApp({
 
   const currentItem = navItems.find((i) => i.id === activeNav) || navItems[0];
 
-  const navigate = (id: string) => {
-    if (navItems.some((i) => i.id === id)) setActiveNav(id);
-    else setActiveNav('Dashboard');
+  useEffect(() => {
+    if (!currentItem) return;
+    if (currentItem.id !== activeNav) {
+      setActiveNav(currentItem.id);
+    }
+    document.title = `${currentItem.label} | SIMKEU — Pesantren Modern Raudhatussalam Mahato`;
+    if (normalizePath(window.location.pathname) !== currentItem.slug) {
+      window.history.replaceState({ nav: currentItem.id }, '', currentItem.slug);
+    }
+  }, [activeNav, currentItem]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const matched = findNavByPath(window.location.pathname, navItems);
+      setActiveNav(matched.id);
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [navItems]);
+
+  const navigate = useCallback((id: string) => {
+    const target = navItems.find((i) => i.id === id) || navItems[0];
+    setActiveNav(target.id);
+    if (normalizePath(window.location.pathname) !== target.slug) {
+      window.history.pushState({ nav: target.id }, '', target.slug);
+    }
     setMobileOpen(false);
-  };
+  }, [navItems]);
 
   const submitPassword = async () => {
     if (!pwForm.current || !pwForm.next) { setToast('Password saat ini dan password baru wajib diisi.'); return; }
@@ -258,10 +299,15 @@ export function FinanceApp({
                   const Icon = item.icon;
                   const active = activeNav === item.id;
                   return (
-                    <button
+                    <a
                       key={item.id}
-                      type="button"
-                      onClick={() => navigate(item.id)}
+                      href={item.slug}
+                      onClick={(e) => {
+                        if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+                          e.preventDefault();
+                          navigate(item.id);
+                        }
+                      }}
                       className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[11px] transition ${
                         active ? 'bg-[#064E3B] font-semibold text-white shadow-sm' : 'font-medium text-slate-600 hover:bg-emerald-50 hover:text-emerald-800'
                       }`}
@@ -271,7 +317,7 @@ export function FinanceApp({
                         <span className="truncate">{item.label}</span>
                       </span>
                       {active && <ChevronRight className="h-3 w-3 shrink-0 text-emerald-200" />}
-                    </button>
+                    </a>
                   );
                 })}
               </div>
@@ -358,6 +404,9 @@ export function FinanceApp({
           )}
           {activeNav === 'Unit Organisasi' && (
             <UnitsView user={user} master={master} onToast={showToast} onChanged={refreshMaster} />
+          )}
+          {activeNav === 'Unit Pengguna Dana' && (
+            <ExpenseUsersView user={user} master={master} onToast={showToast} onChanged={refreshMaster} />
           )}
           {activeNav === 'Anggaran' && (
             <BudgetView user={user} master={master} onToast={showToast} onChanged={refreshMaster} />

@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { financeApi } from '../api';
 import {
-  TransactionRecord, TransactionDetail, MasterData, FinanceUser,
+  TransactionRecord, TransactionDetail, MasterData, FinanceUser, ExpenseUserType,
 } from '../types';
 import {
   formatRupiah, formatDate, formatDateTime, todayISO, monthStartISO, STATUS_META,
@@ -22,6 +22,7 @@ interface RowForm {
   transactionDate: string;
   categoryId: string;
   unitId: string;
+  expenseUserId: string;
   fundingSourceId: string;
   financialAccountId: string;
   amount: string;
@@ -36,6 +37,7 @@ const emptyRow = (): RowForm => ({
   transactionDate: todayISO(),
   categoryId: '',
   unitId: '',
+  expenseUserId: '',
   fundingSourceId: '',
   financialAccountId: '',
   amount: '',
@@ -44,6 +46,13 @@ const emptyRow = (): RowForm => ({
   receiptNumber: '',
   description: '',
 });
+
+const EXP_USER_TYPE_LABELS: Record<string, string> = {
+  panitia: 'Panitia',
+  instansi: 'Instansi',
+  bagian: 'Bagian',
+  lainnya: 'Lainnya',
+};
 
 export function TransactionsView({
   kind, user, master, onToast, onChanged,
@@ -63,8 +72,15 @@ export function TransactionsView({
   const [from, setFrom] = useState(monthStartISO());
   const [to, setTo] = useState(todayISO());
   const [unitId, setUnitId] = useState('all');
+  const [expenseUserId, setExpenseUserId] = useState('all');
   const [categoryId, setCategoryId] = useState('all');
   const [accountId, setAccountId] = useState('all');
+
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickAddForm, setQuickAddForm] = useState<{
+    name: string; userType: ExpenseUserType; unitId: string; description: string;
+  }>({ name: '', userType: 'panitia', unitId: '', description: '' });
+  const [quickAddSaving, setQuickAddSaving] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'single' | 'batch'>('single');
@@ -101,7 +117,9 @@ export function TransactionsView({
     setLoading(true);
     try {
       const res = await financeApi.listTransactions({
-        type: kind, status, from, to, unit_id: unitId, category_id: categoryId, account_id: accountId, search,
+        type: kind, status, from, to, unit_id: unitId,
+        expense_user_id: isIncome ? undefined : expenseUserId,
+        category_id: categoryId, account_id: accountId, search,
       });
       setList(res);
     } catch (err: any) {
@@ -109,7 +127,7 @@ export function TransactionsView({
     } finally {
       setLoading(false);
     }
-  }, [kind, status, from, to, unitId, categoryId, accountId, search, onToast]);
+  }, [kind, isIncome, status, from, to, unitId, expenseUserId, categoryId, accountId, search, onToast]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -126,6 +144,44 @@ export function TransactionsView({
     [master.categories, kind]
   );
   const activeAccounts = useMemo(() => master.financialAccounts.filter((a) => a.status === 'Aktif'), [master.financialAccounts]);
+  const allExpenseUsers = master.expenseUsers || [];
+  const activeExpenseUsers = useMemo(() => allExpenseUsers.filter((eu) => eu.isActive), [allExpenseUsers]);
+  const expenseUserOptions = useMemo(() => {
+    if (!editingTx?.expenseUserId) return activeExpenseUsers;
+    const exists = activeExpenseUsers.some((eu) => eu.id === editingTx.expenseUserId);
+    if (exists) return activeExpenseUsers;
+    const current = allExpenseUsers.find((eu) => eu.id === editingTx.expenseUserId);
+    return current ? [current, ...activeExpenseUsers] : activeExpenseUsers;
+  }, [activeExpenseUsers, allExpenseUsers, editingTx]);
+
+  const submitQuickAddExpenseUser = async () => {
+    const name = quickAddForm.name.trim();
+    if (!name) { onToast('Nama panitia / instansi wajib diisi.'); return; }
+    setQuickAddSaving(true);
+    try {
+      const res = await financeApi.createExpenseUser({
+        name,
+        userType: quickAddForm.userType,
+        unitId: quickAddForm.unitId || null,
+        description: quickAddForm.description.trim(),
+        isActive: true,
+      });
+      const created = res.expenseUser;
+      setForm((prev) => ({
+        ...prev,
+        expenseUserId: created.id,
+        unitId: prev.unitId || created.unitId || '',
+      }));
+      onToast(`Unit pengguna "${created.name}" berhasil ditambahkan dan dipilih.`);
+      setQuickAddOpen(false);
+      setQuickAddForm({ name: '', userType: 'panitia', unitId: '', description: '' });
+      await onChanged?.();
+    } catch (e: any) {
+      onToast(e.message || 'Gagal menambahkan unit pengguna dana.');
+    } finally {
+      setQuickAddSaving(false);
+    }
+  };
 
   const openCreate = (duplicateFrom?: TransactionRecord) => {
     setEditingTx(null);
@@ -136,6 +192,7 @@ export function TransactionsView({
         transactionDate: todayISO(),
         categoryId: duplicateFrom.categoryId || '',
         unitId: duplicateFrom.unitId || '',
+        expenseUserId: isIncome ? '' : duplicateFrom.expenseUserId || '',
         fundingSourceId: duplicateFrom.fundingSourceId || '',
         financialAccountId: duplicateFrom.financialAccountId || '',
         amount: String(duplicateFrom.amount),
@@ -162,6 +219,7 @@ export function TransactionsView({
       transactionDate: tx.transactionDate,
       categoryId: tx.categoryId || '',
       unitId: tx.unitId || '',
+      expenseUserId: isIncome ? '' : tx.expenseUserId || '',
       fundingSourceId: tx.fundingSourceId || '',
       financialAccountId: tx.financialAccountId || '',
       amount: String(tx.amount),
@@ -189,6 +247,7 @@ export function TransactionsView({
     transactionDate: r.transactionDate,
     categoryId: r.categoryId,
     unitId: r.unitId || null,
+    expenseUserId: isIncome ? null : r.expenseUserId || null,
     fundingSourceId: r.fundingSourceId || null,
     financialAccountId: r.financialAccountId,
     amount: Number(r.amount),
@@ -371,6 +430,8 @@ export function TransactionsView({
     tanggal: 'date', date: 'date', transaction_date: 'date',
     kategori: 'category', category: 'category', categorycode: 'category', kode_kategori: 'category', nama_kategori: 'category',
     unit: 'unit', unitcode: 'unit', kode_unit: 'unit', nama_unit: 'unit',
+    unit_pengguna: 'expenseUser', pengguna_dana: 'expenseUser', panitia: 'expenseUser',
+    expense_user: 'expenseUser', expense_user_code: 'expenseUser', kode_pengguna_dana: 'expenseUser',
     sumber_dana: 'funding', funding: 'funding', fundingcode: 'funding', kode_sumber_dana: 'funding',
     rekening: 'account', account: 'account', accountcode: 'account', kode_rekening: 'account',
     nominal: 'amount', amount: 'amount', jumlah: 'amount',
@@ -409,11 +470,28 @@ export function TransactionsView({
   };
 
   const downloadTemplate = () => {
-    const header = 'tanggal,kategori,unit,sumber_dana,rekening,nominal,pihak,referensi,deskripsi\n';
+    const header = isIncome
+      ? 'tanggal,kategori,unit,sumber_dana,rekening,nominal,pihak,referensi,deskripsi\n'
+      : 'tanggal,kategori,unit,unit_pengguna,sumber_dana,rekening,nominal,pihak,kuitansi,deskripsi\n';
     const example = isIncome
       ? `2026-12-20,INC-01-01,PST,FS-02,BNI-01,5000000,Rekap Santri Aplikasi,RKP-202612,Rekap penerimaan SPP\n`
-      : `2026-12-20,EXP-01-01,PST,FS-01,BNI-01,750000,PLN Rokan Hulu,KW-2026-0100,Pembayaran listrik\n`;
+      : `2026-12-20,EXP-01-01,MTS,Panitia Haflah,FS-01,BNI-01,750000,Toko Maju Jaya,KW-2026-0100,Cetak spanduk haflah\n`;
     downloadFile(`template-import-${kind}.csv`, header + example, 'text/csv;charset=utf-8');
+  };
+
+  const exportCsv = () => {
+    if (list.length === 0) { onToast('Tidak ada transaksi untuk diekspor.'); return; }
+    const header = isIncome
+      ? 'nomor,tanggal,kategori,subkategori,unit,sumber_dana,rekening,pihak_penyetor,referensi,nominal,status,deskripsi\n'
+      : 'nomor,tanggal,kategori,subkategori,unit_bagian,pengguna_dana,tipe_pengguna_dana,sumber_dana,rekening,penerima_pembayaran,kuitansi,nominal,status,deskripsi\n';
+    const lines = list.map((t) => {
+      const cells = isIncome
+        ? [t.transactionNumber, t.transactionDate, t.categoryParentName || '', t.categoryName || '', t.unitName || '', t.fundingSourceName || '', t.financialAccountName || '', t.partyName || '', t.referenceNumber || '', t.amount, t.status, t.description || '']
+        : [t.transactionNumber, t.transactionDate, t.categoryParentName || '', t.categoryName || '', t.unitName || '', t.expenseUserName || '', t.expenseUserType ? (EXP_USER_TYPE_LABELS[t.expenseUserType] || t.expenseUserType) : '', t.fundingSourceName || '', t.financialAccountName || '', t.partyName || '', t.receiptNumber || '', t.amount, t.status, t.description || ''];
+      return cells.map(csvEscape).join(',');
+    });
+    downloadFile(`transaksi-${kind}-${todayISO()}.csv`, '\uFEFF' + header + lines.join('\n'), 'text/csv;charset=utf-8');
+    onToast(`${list.length} transaksi diekspor ke CSV.`);
   };
 
   const stats = useMemo(() => {
@@ -493,9 +571,17 @@ export function TransactionsView({
             <option value="reversed">Dibalik</option>
           </select>
           <select value={unitId} onChange={(e) => setUnitId(e.target.value)} className={selectCls + ' text-xs'}>
-            <option value="all">Semua Unit</option>
+            <option value="all">{isIncome ? 'Semua Unit' : 'Semua Unit / Bagian'}</option>
             {master.units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
           </select>
+          {!isIncome && (
+            <select value={expenseUserId} onChange={(e) => setExpenseUserId(e.target.value)} className={selectCls + ' text-xs'}>
+              <option value="all">Semua Pengguna Dana</option>
+              {allExpenseUsers.map((eu) => (
+                <option key={eu.id} value={eu.id}>{eu.name} ({EXP_USER_TYPE_LABELS[eu.userType] || eu.userType})</option>
+              ))}
+            </select>
+          )}
           <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className={selectCls + ' text-xs'}>
             <option value="all">Semua Kategori</option>
             {allTypeCategories.map((c) => (
@@ -515,6 +601,7 @@ export function TransactionsView({
             Sampai <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className={inputCls + ' ml-1 inline-block w-36 py-1 text-xs'} />
           </label>
           <Button variant="secondary" size="sm" icon={RefreshCw} onClick={load} disabled={loading}>Muat ulang</Button>
+          <Button variant="secondary" size="sm" icon={Download} onClick={exportCsv} disabled={loading || list.length === 0}>Ekspor CSV</Button>
           <span className="ml-auto text-[11px] text-slate-400">{list.length} transaksi ditampilkan</span>
         </div>
       </Card>
@@ -535,7 +622,8 @@ export function TransactionsView({
                 <tr>
                   <th className="px-4 py-3 font-semibold">Tanggal / Nomor</th>
                   <th className="px-4 py-3 font-semibold">Kategori</th>
-                  <th className="px-4 py-3 font-semibold">Unit</th>
+                  <th className="px-4 py-3 font-semibold">{isIncome ? 'Unit' : 'Unit / Bagian'}</th>
+                  {!isIncome && <th className="px-4 py-3 font-semibold">Pengguna Dana / Panitia</th>}
                   <th className="px-4 py-3 font-semibold">Sumber Dana</th>
                   <th className="px-4 py-3 font-semibold">Rekening</th>
                   <th className="px-4 py-3 font-semibold">{isIncome ? 'Pihak Penyetor' : 'Penerima'}</th>
@@ -556,6 +644,20 @@ export function TransactionsView({
                       <p className="text-[10px] text-slate-500">{t.categoryParentName ? t.categoryName : ''}</p>
                     </td>
                     <td className="px-4 py-2.5 text-slate-600">{t.unitName || '-'}</td>
+                    {!isIncome && (
+                      <td className="px-4 py-2.5 text-slate-600">
+                        {t.expenseUserName ? (
+                          <div>
+                            <p className="font-semibold text-slate-700">{t.expenseUserName}</p>
+                            {t.expenseUserType && (
+                              <p className="text-[10px] text-slate-400">{EXP_USER_TYPE_LABELS[t.expenseUserType] || t.expenseUserType}</p>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">-</span>
+                        )}
+                      </td>
+                    )}
                     <td className="px-4 py-2.5 text-slate-600">{t.fundingSourceName || '-'}</td>
                     <td className="px-4 py-2.5 text-slate-600">
                       <p>{t.financialAccountName || '-'}</p>
@@ -649,12 +751,51 @@ export function TransactionsView({
                   ))}
                 </select>
               </Field>
-              <Field label={isIncome ? 'Unit Penerima' : 'Unit Pengguna Dana'}>
+              <Field label={isIncome ? 'Unit Penerima' : 'Unit / Bagian'}>
                 <select value={form.unitId} onChange={(e) => setForm({ ...form, unitId: e.target.value })} className={selectCls}>
-                  <option value="">Pilih Unit</option>
+                  <option value="">Pilih Unit / Bagian</option>
                   {master.units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                 </select>
               </Field>
+              {!isIncome && (
+                <Field label="Pengguna Dana / Panitia (Opsional)" hint="Isi jika pengeluaran atas nama panitia, instansi, atau bagian tertentu">
+                  <div className="flex gap-1.5">
+                    <select
+                      value={form.expenseUserId}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        const found = expenseUserOptions.find((eu) => eu.id === val);
+                        setForm({
+                          ...form,
+                          expenseUserId: val,
+                          unitId: form.unitId || found?.unitId || '',
+                        });
+                      }}
+                      className={selectCls + ' flex-1'}
+                    >
+                      <option value="">— Tanpa Panitia / Langsung Unit —</option>
+                      {expenseUserOptions.map((eu) => (
+                        <option key={eu.id} value={eu.id}>
+                          {eu.name} ({EXP_USER_TYPE_LABELS[eu.userType] || eu.userType}){!eu.isActive ? ' [Nonaktif]' : ''}
+                        </option>
+                      ))}
+                    </select>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      icon={Plus}
+                      title="Tambah Panitia / Instansi baru"
+                      onClick={() => {
+                        setQuickAddForm({ name: '', userType: 'panitia', unitId: form.unitId || '', description: '' });
+                        setQuickAddOpen(true);
+                      }}
+                    >
+                      Baru
+                    </Button>
+                  </div>
+                </Field>
+              )}
               <Field label={isIncome ? 'Sumber Dana' : 'Sumber Anggaran'}>
                 <select value={form.fundingSourceId} onChange={(e) => setForm({ ...form, fundingSourceId: e.target.value })} className={selectCls}>
                   <option value="">Pilih Sumber Dana</option>
@@ -735,12 +876,34 @@ export function TransactionsView({
                       {activeAccounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
                     </select>
                   </Field>
-                  <Field label="Unit">
+                  <Field label={isIncome ? 'Unit' : 'Unit / Bagian'}>
                     <select value={row.unitId} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, unitId: e.target.value } : r))} className={selectCls + ' text-xs'}>
                       <option value="">Pilih</option>
                       {master.units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
                     </select>
                   </Field>
+                  {!isIncome && (
+                    <Field label="Pengguna Dana / Panitia">
+                      <select
+                        value={row.expenseUserId}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          const found = activeExpenseUsers.find((eu) => eu.id === val);
+                          setBatchRows(batchRows.map((r) => r.key === row.key ? {
+                            ...r,
+                            expenseUserId: val,
+                            unitId: r.unitId || found?.unitId || '',
+                          } : r));
+                        }}
+                        className={selectCls + ' text-xs'}
+                      >
+                        <option value="">— Kosong —</option>
+                        {activeExpenseUsers.map((eu) => (
+                          <option key={eu.id} value={eu.id}>{eu.name}</option>
+                        ))}
+                      </select>
+                    </Field>
+                  )}
                   <Field label="Sumber Dana">
                     <select value={row.fundingSourceId} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, fundingSourceId: e.target.value } : r))} className={selectCls + ' text-xs'}>
                       <option value="">Pilih</option>
@@ -935,7 +1098,17 @@ export function TransactionsView({
               </div>
               <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-[11px] sm:grid-cols-3">
                 <Info label="Kategori" value={detail.transaction.categoryParentName ? `${detail.transaction.categoryParentName} / ${detail.transaction.categoryName}` : detail.transaction.categoryName || '-'} />
-                <Info label="Unit" value={detail.transaction.unitName || '-'} />
+                <Info label={isIncome ? 'Unit' : 'Unit / Bagian'} value={detail.transaction.unitName || '-'} />
+                {!isIncome && (
+                  <Info
+                    label="Pengguna Dana / Panitia"
+                    value={
+                      detail.transaction.expenseUserName
+                        ? `${detail.transaction.expenseUserName}${detail.transaction.expenseUserType ? ` (${EXP_USER_TYPE_LABELS[detail.transaction.expenseUserType] || detail.transaction.expenseUserType})` : ''}`
+                        : '-'
+                    }
+                  />
+                )}
                 <Info label="Sumber Dana" value={detail.transaction.fundingSourceName || '-'} />
                 <Info label="Rekening" value={detail.transaction.financialAccountName || '-'} />
                 <Info label={isIncome ? 'Pihak Penyetor' : 'Penerima'} value={detail.transaction.partyName || '-'} />
@@ -1046,6 +1219,46 @@ export function TransactionsView({
           </div>
         )}
       </Drawer>
+
+      {/* Quick-add Unit Pengguna Dana modal (khusus pengeluaran) */}
+      {!isIncome && (
+        <Modal
+          open={quickAddOpen}
+          onClose={() => setQuickAddOpen(false)}
+          title="Tambah Unit Pengguna Dana"
+          subtitle="Tambahkan panitia, instansi, atau bagian baru tanpa meninggalkan form pengeluaran."
+          size="sm"
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setQuickAddOpen(false)}>Batal</Button>
+              <Button icon={CheckCircle2} loading={quickAddSaving} onClick={submitQuickAddExpenseUser}>Simpan & Pilih</Button>
+            </>
+          }
+        >
+          <div className="space-y-3">
+            <Field label="Tipe" required>
+              <select value={quickAddForm.userType} onChange={(e) => setQuickAddForm({ ...quickAddForm, userType: e.target.value as ExpenseUserType })} className={selectCls}>
+                <option value="panitia">Panitia</option>
+                <option value="instansi">Instansi</option>
+                <option value="bagian">Bagian</option>
+                <option value="lainnya">Lainnya</option>
+              </select>
+            </Field>
+            <Field label="Nama Pengguna Dana" required>
+              <input value={quickAddForm.name} onChange={(e) => setQuickAddForm({ ...quickAddForm, name: e.target.value })} placeholder="Contoh: Panitia Haflah / Bagian Dapur" className={inputCls} />
+            </Field>
+            <Field label="Unit / Bagian Induk (Opsional)">
+              <select value={quickAddForm.unitId} onChange={(e) => setQuickAddForm({ ...quickAddForm, unitId: e.target.value })} className={selectCls}>
+                <option value="">— Semua / Tidak Terikat —</option>
+                {master.units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+              </select>
+            </Field>
+            <Field label="Deskripsi (Opsional)">
+              <textarea rows={2} value={quickAddForm.description} onChange={(e) => setQuickAddForm({ ...quickAddForm, description: e.target.value })} className={inputCls} />
+            </Field>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

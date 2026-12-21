@@ -57,12 +57,28 @@ export interface Category {
   sortOrder?: number;
 }
 
+export type ExpenseUserType = 'panitia' | 'instansi' | 'bagian' | 'lainnya';
+
+export interface ExpenseUser {
+  id: string;
+  code: string;
+  name: string;
+  userType: ExpenseUserType;
+  unitId: string | null;
+  unitName?: string | null;
+  description?: string | null;
+  isActive: boolean;
+  transactionCount?: number;
+}
+
 export interface FundingSource {
   id: string;
   code: string;
   name: string;
   description?: string | null;
   isActive: boolean;
+  transactionCount?: number;
+  assetCount?: number;
 }
 
 export interface FinancialAccount {
@@ -121,6 +137,7 @@ export interface MasterData {
   accounts: CoaAccount[];
   categories: Category[];
   fundingSources: FundingSource[];
+  expenseUsers: ExpenseUser[];
   financialAccounts: FinancialAccount[];
   fiscalYears: FiscalYear[];
   settings: Record<string, any>;
@@ -136,6 +153,10 @@ export interface TransactionRecord {
   transactionDate: string;
   unitId: string | null;
   unitName: string | null;
+  expenseUserId?: string | null;
+  expenseUserName?: string | null;
+  expenseUserCode?: string | null;
+  expenseUserType?: ExpenseUserType | null;
   categoryId: string | null;
   categoryName: string | null;
   categoryCode?: string | null;

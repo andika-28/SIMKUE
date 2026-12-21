@@ -106,6 +106,12 @@ export const financeApi = {
   // Funding sources
   createFundingSource: (data: any) => request('/funding-sources', { method: 'POST', body: JSON.stringify(data) }),
   updateFundingSource: (id: string, data: any) => request(`/funding-sources/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteFundingSource: (id: string) => request(`/funding-sources/${id}`, { method: 'DELETE' }),
+
+  // Expense users (Unit Pengguna Dana - khusus pengeluaran)
+  createExpenseUser: (data: any) => request<{ success: boolean; expenseUser: any }>('/expense-users', { method: 'POST', body: JSON.stringify(data) }),
+  updateExpenseUser: (id: string, data: any) => request(`/expense-users/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteExpenseUser: (id: string) => request(`/expense-users/${id}`, { method: 'DELETE' }),
 
   // Financial accounts
   createFinancialAccount: (data: any) =>

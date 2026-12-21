@@ -24,7 +24,7 @@ const logAudit = (req: Request, action: string, entityType: string, entityId: st
 // ---------- Aggregated bootstrap ----------
 masterRouter.get('/master/all', async (_req: Request, res: Response) => {
   try {
-    const [units, accounts, categories, fundingSources, financialAccounts, fiscalYears, settings] = await Promise.all([
+    const [units, accounts, categories, fundingSources, expenseUsers, financialAccounts, fiscalYears, settings] = await Promise.all([
       query('SELECT * FROM organizational_units ORDER BY code'),
       query(`SELECT a.*, p.code AS parent_code, p.name AS parent_name
              FROM accounts a LEFT JOIN accounts p ON p.id = a.parent_id
@@ -34,7 +34,16 @@ masterRouter.get('/master/all', async (_req: Request, res: Response) => {
              LEFT JOIN transaction_categories p ON p.id = c.parent_id
              LEFT JOIN accounts a ON a.id = c.coa_account_id
              ORDER BY c.sort_order, c.code`),
-      query('SELECT * FROM funding_sources ORDER BY code'),
+      query(`SELECT f.*,
+                    (SELECT COUNT(*)::int FROM transactions t WHERE t.funding_source_id = f.id) AS transaction_count,
+                    (SELECT COUNT(*)::int FROM assets a WHERE a.funding_source_id = f.id) AS asset_count
+             FROM funding_sources f
+             ORDER BY f.code`),
+      query(`SELECT eu.*, u.name AS unit_name,
+                    (SELECT COUNT(*)::int FROM transactions t WHERE t.expense_user_id = eu.id) AS transaction_count
+             FROM expense_users eu
+             LEFT JOIN organizational_units u ON u.id = eu.unit_id
+             ORDER BY eu.name, eu.code`),
       getFinancialAccountsWithBalance(),
       query('SELECT * FROM fiscal_years ORDER BY start_date DESC'),
       query('SELECT key, value FROM system_settings'),
@@ -61,6 +70,12 @@ masterRouter.get('/master/all', async (_req: Request, res: Response) => {
       })),
       fundingSources: fundingSources.rows.map((f: any) => ({
         id: f.id, code: f.code, name: f.name, description: f.description, isActive: f.is_active,
+        transactionCount: f.transaction_count || 0, assetCount: f.asset_count || 0,
+      })),
+      expenseUsers: expenseUsers.rows.map((e: any) => ({
+        id: e.id, code: e.code, name: e.name, userType: e.user_type,
+        unitId: e.unit_id, unitName: e.unit_name, description: e.description,
+        isActive: e.is_active, transactionCount: e.transaction_count || 0,
       })),
       financialAccounts,
       fiscalYears: fiscalYears.rows.map((f: any) => ({
@@ -233,9 +248,16 @@ masterRouter.put('/categories/:id', requireRoles('super_admin', 'bendahara'), as
 // ---------- Funding sources ----------
 masterRouter.get('/funding-sources', async (_req: Request, res: Response) => {
   try {
-    const result = await query('SELECT * FROM funding_sources ORDER BY code');
+    const result = await query(
+      `SELECT f.*,
+              (SELECT COUNT(*)::int FROM transactions t WHERE t.funding_source_id = f.id) AS transaction_count,
+              (SELECT COUNT(*)::int FROM assets a WHERE a.funding_source_id = f.id) AS asset_count
+       FROM funding_sources f
+       ORDER BY f.code`
+    );
     res.json(result.rows.map((f: any) => ({
       id: f.id, code: f.code, name: f.name, description: f.description, isActive: f.is_active,
+      transactionCount: f.transaction_count || 0, assetCount: f.asset_count || 0,
     })));
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -243,22 +265,31 @@ masterRouter.get('/funding-sources', async (_req: Request, res: Response) => {
 });
 
 masterRouter.post('/funding-sources', requireRoles('super_admin'), async (req: Request, res: Response) => {
-  const { code, name, description, isActive } = req.body;
+  const code = String(req.body?.code || '').trim();
+  const name = String(req.body?.name || '').trim();
+  const description = String(req.body?.description || '').trim();
+  const isActive = req.body?.isActive !== false;
   if (!code || !name) return res.status(400).json({ error: 'Kode dan nama sumber dana wajib diisi.' });
   try {
     const result = await query(
       `INSERT INTO funding_sources (code, name, description, is_active) VALUES ($1,$2,$3,$4) RETURNING *`,
-      [code, name, description || '', isActive !== false]
+      [code, name, description, isActive]
     );
-    await logAudit(req, 'CREATE_FUNDING_SOURCE', 'funding_source', result.rows[0].id, `Menambah sumber dana ${name}`);
+    await logAudit(req, 'CREATE_FUNDING_SOURCE', 'funding_source', result.rows[0].id, `Menambah sumber dana ${code} - ${name}`);
     res.json({ success: true, fundingSource: result.rows[0] });
   } catch (error: any) {
+    if (error.code === '23505') return res.status(400).json({ error: `Kode sumber dana "${code}" sudah digunakan.` });
     res.status(500).json({ error: error.message });
   }
 });
 
 masterRouter.put('/funding-sources/:id', requireRoles('super_admin'), async (req: Request, res: Response) => {
-  const { code, name, description, isActive } = req.body;
+  const code = req.body?.code !== undefined ? String(req.body.code).trim() : null;
+  const name = req.body?.name !== undefined ? String(req.body.name).trim() : null;
+  const description = req.body?.description !== undefined ? String(req.body.description).trim() : null;
+  const isActive = req.body?.isActive !== undefined ? Boolean(req.body.isActive) : null;
+  if (code !== null && !code) return res.status(400).json({ error: 'Kode sumber dana wajib diisi.' });
+  if (name !== null && !name) return res.status(400).json({ error: 'Nama sumber dana wajib diisi.' });
   try {
     const result = await query(
       `UPDATE funding_sources SET code = COALESCE($1, code), name = COALESCE($2, name),
@@ -267,9 +298,165 @@ masterRouter.put('/funding-sources/:id', requireRoles('super_admin'), async (req
       [code, name, description, isActive, req.params.id]
     );
     if (result.rows.length === 0) return res.status(404).json({ error: 'Sumber dana tidak ditemukan.' });
-    await logAudit(req, 'UPDATE_FUNDING_SOURCE', 'funding_source', req.params.id, `Memperbarui sumber dana ${result.rows[0].name}`);
+    await logAudit(req, 'UPDATE_FUNDING_SOURCE', 'funding_source', req.params.id, `Memperbarui sumber dana ${result.rows[0].code} - ${result.rows[0].name}`);
     res.json({ success: true, fundingSource: result.rows[0] });
   } catch (error: any) {
+    if (error.code === '23505') return res.status(400).json({ error: `Kode sumber dana "${code}" sudah digunakan.` });
+    if (error.code === '22P02') return res.status(400).json({ error: 'ID sumber dana tidak valid.' });
+    res.status(500).json({ error: error.message });
+  }
+});
+
+masterRouter.delete('/funding-sources/:id', requireRoles('super_admin'), async (req: Request, res: Response) => {
+  try {
+    const cur = await query('SELECT id, code, name FROM funding_sources WHERE id = $1', [req.params.id]);
+    if (cur.rows.length === 0) return res.status(404).json({ error: 'Sumber dana tidak ditemukan.' });
+    const fsRow = cur.rows[0];
+
+    const usage = await query(
+      `SELECT
+         (SELECT COUNT(*)::int FROM transactions WHERE funding_source_id = $1) AS tx_count,
+         (SELECT COUNT(*)::int FROM assets WHERE funding_source_id = $1) AS asset_count`,
+      [req.params.id]
+    );
+    const txCount = usage.rows[0]?.tx_count || 0;
+    const assetCount = usage.rows[0]?.asset_count || 0;
+    if (txCount > 0 || assetCount > 0) {
+      const parts: string[] = [];
+      if (txCount > 0) parts.push(`${txCount} transaksi`);
+      if (assetCount > 0) parts.push(`${assetCount} aset`);
+      return res.status(400).json({
+        error: `Sumber dana "${fsRow.name}" tidak dapat dihapus karena masih digunakan oleh ${parts.join(' dan ')}. Nonaktifkan statusnya saja.`,
+      });
+    }
+
+    await query('DELETE FROM funding_sources WHERE id = $1', [req.params.id]);
+    await logAudit(req, 'DELETE_FUNDING_SOURCE', 'funding_source', req.params.id, `Menghapus sumber dana ${fsRow.code} - ${fsRow.name}`);
+    res.json({ success: true, deletedId: req.params.id });
+  } catch (error: any) {
+    if (error.code === '22P02') return res.status(400).json({ error: 'ID sumber dana tidak valid.' });
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// ---------- Expense users (Unit Pengguna Dana - khusus pengeluaran) ----------
+const VALID_EXPENSE_USER_TYPES = ['panitia', 'instansi', 'bagian', 'lainnya'];
+
+masterRouter.get('/expense-users', async (_req: Request, res: Response) => {
+  try {
+    const result = await query(
+      `SELECT eu.*, u.name AS unit_name,
+              (SELECT COUNT(*)::int FROM transactions t WHERE t.expense_user_id = eu.id) AS transaction_count
+       FROM expense_users eu
+       LEFT JOIN organizational_units u ON u.id = eu.unit_id
+       ORDER BY eu.name, eu.code`
+    );
+    res.json(result.rows.map((e: any) => ({
+      id: e.id, code: e.code, name: e.name, userType: e.user_type,
+      unitId: e.unit_id, unitName: e.unit_name, description: e.description,
+      isActive: e.is_active, transactionCount: e.transaction_count || 0,
+    })));
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+masterRouter.post('/expense-users', requireRoles('super_admin', 'bendahara'), async (req: Request, res: Response) => {
+  const rawCode = String(req.body?.code || '').trim();
+  const code = rawCode || `UP-${Date.now().toString().slice(-6)}`;
+  const name = String(req.body?.name || '').trim();
+  const userType = String(req.body?.userType || 'panitia').trim();
+  const unitId = req.body?.unitId ? String(req.body.unitId).trim() : null;
+  const description = String(req.body?.description || '').trim();
+  const isActive = req.body?.isActive !== false;
+  if (!name) return res.status(400).json({ error: 'Nama unit pengguna dana wajib diisi.' });
+  if (!VALID_EXPENSE_USER_TYPES.includes(userType)) {
+    return res.status(400).json({ error: 'Tipe unit pengguna dana tidak valid.' });
+  }
+  try {
+    const result = await query(
+      `INSERT INTO expense_users (code, name, user_type, unit_id, description, is_active)
+       VALUES ($1,$2,$3,$4,$5,$6) RETURNING *`,
+      [code, name, userType, unitId, description, isActive]
+    );
+    await logAudit(req, 'CREATE_EXPENSE_USER', 'expense_user', result.rows[0].id, `Menambah unit pengguna dana ${code} - ${name} (${userType})`);
+    const created = result.rows[0];
+    let unitName: string | null = null;
+    if (created.unit_id) {
+      const uRes = await query('SELECT name FROM organizational_units WHERE id = $1', [created.unit_id]);
+      unitName = uRes.rows[0]?.name || null;
+    }
+    res.json({
+      success: true,
+      expenseUser: {
+        id: created.id, code: created.code, name: created.name, userType: created.user_type,
+        unitId: created.unit_id, unitName, description: created.description,
+        isActive: created.is_active, transactionCount: 0,
+      },
+    });
+  } catch (error: any) {
+    if (error.code === '23505') return res.status(400).json({ error: `Kode unit pengguna "${code}" sudah digunakan.` });
+    if (error.code === '22P02' || error.code === '23503') return res.status(400).json({ error: 'Unit / Bagian induk tidak valid.' });
+    res.status(500).json({ error: error.message });
+  }
+});
+
+masterRouter.put('/expense-users/:id', requireRoles('super_admin', 'bendahara'), async (req: Request, res: Response) => {
+  const code = req.body?.code !== undefined ? String(req.body.code).trim() : null;
+  const name = req.body?.name !== undefined ? String(req.body.name).trim() : null;
+  const userType = req.body?.userType !== undefined ? String(req.body.userType).trim() : null;
+  const hasUnitId = req.body?.unitId !== undefined;
+  const unitId = hasUnitId ? (req.body.unitId ? String(req.body.unitId).trim() : null) : null;
+  const description = req.body?.description !== undefined ? String(req.body.description).trim() : null;
+  const isActive = req.body?.isActive !== undefined ? Boolean(req.body.isActive) : null;
+  if (code !== null && !code) return res.status(400).json({ error: 'Kode unit pengguna dana wajib diisi.' });
+  if (name !== null && !name) return res.status(400).json({ error: 'Nama unit pengguna dana wajib diisi.' });
+  if (userType !== null && !VALID_EXPENSE_USER_TYPES.includes(userType)) {
+    return res.status(400).json({ error: 'Tipe unit pengguna dana tidak valid.' });
+  }
+  try {
+    const curRes = await query('SELECT * FROM expense_users WHERE id = $1', [req.params.id]);
+    if (curRes.rows.length === 0) return res.status(404).json({ error: 'Unit pengguna dana tidak ditemukan.' });
+    const cur = curRes.rows[0];
+    const nextUnitId = hasUnitId ? unitId : cur.unit_id;
+    const result = await query(
+      `UPDATE expense_users SET
+        code = COALESCE($1, code),
+        name = COALESCE($2, name),
+        user_type = COALESCE($3, user_type),
+        unit_id = $4,
+        description = COALESCE($5, description),
+        is_active = COALESCE($6, is_active),
+        updated_at = NOW()
+       WHERE id = $7 RETURNING *`,
+      [code, name, userType, nextUnitId, description, isActive, req.params.id]
+    );
+    await logAudit(req, 'UPDATE_EXPENSE_USER', 'expense_user', req.params.id, `Memperbarui unit pengguna dana ${result.rows[0].code} - ${result.rows[0].name}`);
+    res.json({ success: true, expenseUser: result.rows[0] });
+  } catch (error: any) {
+    if (error.code === '23505') return res.status(400).json({ error: `Kode unit pengguna "${code}" sudah digunakan.` });
+    if (error.code === '22P02' || error.code === '23503') return res.status(400).json({ error: 'ID atau unit induk tidak valid.' });
+    res.status(500).json({ error: error.message });
+  }
+});
+
+masterRouter.delete('/expense-users/:id', requireRoles('super_admin', 'bendahara'), async (req: Request, res: Response) => {
+  try {
+    const cur = await query('SELECT id, code, name FROM expense_users WHERE id = $1', [req.params.id]);
+    if (cur.rows.length === 0) return res.status(404).json({ error: 'Unit pengguna dana tidak ditemukan.' });
+    const row = cur.rows[0];
+    const usage = await query('SELECT COUNT(*)::int AS tx_count FROM transactions WHERE expense_user_id = $1', [req.params.id]);
+    const txCount = usage.rows[0]?.tx_count || 0;
+    if (txCount > 0) {
+      return res.status(400).json({
+        error: `Unit pengguna "${row.name}" tidak dapat dihapus karena masih digunakan oleh ${txCount} transaksi pengeluaran. Nonaktifkan statusnya saja.`,
+      });
+    }
+    await query('DELETE FROM expense_users WHERE id = $1', [req.params.id]);
+    await logAudit(req, 'DELETE_EXPENSE_USER', 'expense_user', req.params.id, `Menghapus unit pengguna dana ${row.code} - ${row.name}`);
+    res.json({ success: true, deletedId: req.params.id });
+  } catch (error: any) {
+    if (error.code === '22P02') return res.status(400).json({ error: 'ID unit pengguna dana tidak valid.' });
     res.status(500).json({ error: error.message });
   }
 });

@@ -1,12 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Tags, Plus, Search, Pencil, CheckCircle2, Layers, Building2, Wallet, BookOpen, Power,
+  Tags, Plus, Search, Pencil, CheckCircle2, Layers, Building2, Wallet, BookOpen, Power, Trash2, Lock, AlertTriangle, Users,
 } from 'lucide-react';
 import { financeApi } from '../api';
-import { Category, FundingSource, Unit, CoaAccount, MasterData, FinanceUser } from '../types';
+import { Category, FundingSource, ExpenseUser, ExpenseUserType, Unit, CoaAccount, MasterData, FinanceUser } from '../types';
 import { ACCOUNT_TYPE_LABELS, hasPermission } from '../format';
 import {
-  Card, Button, Badge, Modal, Field, inputCls, selectCls, EmptyState, SectionHeader, Tabs,
+  Card, Button, Badge, Modal, Field, inputCls, selectCls, EmptyState, SectionHeader, Tabs, StatCard,
 } from '../ui';
 
 interface CommonProps {
@@ -260,13 +260,37 @@ function mappedHint(form: any, master: MasterData, _opts: CoaAccount[]) {
 // ==========================================
 export function FundingSourcesView({ user, master, onToast, onChanged }: CommonProps) {
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<FundingSource | null>(null);
-  const [form, setForm] = useState<any>({});
+  const [form, setForm] = useState<{ code: string; name: string; description: string; isActive: boolean }>({
+    code: '', name: '', description: '', isActive: true,
+  });
   const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<FundingSource | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+
   const canManage = hasPermission(user.permissions, 'funding_sources.manage', user.roleCode);
   const q = search.trim().toLowerCase();
-  const list = master.fundingSources.filter((f) => !q || `${f.code} ${f.name}`.toLowerCase().includes(q));
+  const list = master.fundingSources.filter((f) => {
+    if (statusFilter === 'active' && !f.isActive) return false;
+    if (statusFilter === 'inactive' && f.isActive) return false;
+    if (q && !`${f.code} ${f.name} ${f.description || ''}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  const totalCount = master.fundingSources.length;
+  const activeCount = master.fundingSources.filter((f) => f.isActive).length;
+  const inactiveCount = totalCount - activeCount;
+  const usedCount = master.fundingSources.filter((f) => (f.transactionCount || 0) + (f.assetCount || 0) > 0).length;
+
+  const usageLabel = (f: FundingSource) => {
+    const parts: string[] = [];
+    if (f.transactionCount) parts.push(`${f.transactionCount} transaksi`);
+    if (f.assetCount) parts.push(`${f.assetCount} aset`);
+    return parts.join(', ');
+  };
 
   const openCreate = () => {
     setEditing(null);
@@ -279,15 +303,21 @@ export function FundingSourcesView({ user, master, onToast, onChanged }: CommonP
     setModalOpen(true);
   };
   const submit = async () => {
-    if (!form.code || !form.name) { onToast('Kode dan nama sumber dana wajib diisi.'); return; }
+    const payload = {
+      code: form.code.trim(),
+      name: form.name.trim(),
+      description: form.description.trim(),
+      isActive: form.isActive,
+    };
+    if (!payload.code || !payload.name) { onToast('Kode dan nama sumber dana wajib diisi.'); return; }
     setSaving(true);
     try {
       if (editing) {
-        await financeApi.updateFundingSource(editing.id, form);
-        onToast(`Sumber dana ${form.name} berhasil diperbarui.`);
+        await financeApi.updateFundingSource(editing.id, payload);
+        onToast(`Sumber dana ${payload.name} berhasil diperbarui.`);
       } else {
-        await financeApi.createFundingSource(form);
-        onToast(`Sumber dana ${form.name} berhasil ditambahkan.`);
+        await financeApi.createFundingSource(payload);
+        onToast(`Sumber dana ${payload.name} berhasil ditambahkan.`);
       }
       setModalOpen(false);
       await onChanged();
@@ -298,6 +328,37 @@ export function FundingSourcesView({ user, master, onToast, onChanged }: CommonP
     }
   };
 
+  const toggleActive = async (f: FundingSource) => {
+    setTogglingId(f.id);
+    try {
+      await financeApi.updateFundingSource(f.id, { isActive: !f.isActive });
+      onToast(`Sumber dana ${f.name} ${!f.isActive ? 'diaktifkan' : 'dinonaktifkan'}.`);
+      setDeleteTarget((cur) => (cur && cur.id === f.id ? null : cur));
+      await onChanged();
+    } catch (e: any) {
+      onToast(e.message || 'Gagal mengubah status sumber dana.');
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await financeApi.deleteFundingSource(deleteTarget.id);
+      onToast(`Sumber dana ${deleteTarget.name} berhasil dihapus.`);
+      setDeleteTarget(null);
+      await onChanged();
+    } catch (e: any) {
+      onToast(e.message || 'Gagal menghapus sumber dana.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const deleteUsage = deleteTarget ? (deleteTarget.transactionCount || 0) + (deleteTarget.assetCount || 0) : 0;
+
   return (
     <div className="space-y-5">
       <SectionHeader
@@ -305,14 +366,44 @@ export function FundingSourcesView({ user, master, onToast, onChanged }: CommonP
         subtitle="Kelola asal dana penerimaan dan sumber anggaran pengeluaran agar arus dana dapat ditelusuri."
         actions={canManage ? <Button size="sm" icon={Plus} onClick={openCreate}>Tambah Sumber Dana</Button> : undefined}
       />
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard compact label="Total Sumber Dana" value={`${totalCount} data`} icon={Wallet} tone="emerald" />
+        <StatCard compact label="Aktif" value={`${activeCount} data`} tone="sky" />
+        <StatCard compact label="Nonaktif" value={`${inactiveCount} data`} tone="slate" />
+        <StatCard compact label="Digunakan di Transaksi/Aset" value={`${usedCount} data`} tone="amber" />
+      </div>
+
+      {!canManage && (
+        <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
+          <Lock className="h-4 w-4 shrink-0 text-slate-400" />
+          Hanya Super Admin yang dapat menambah, mengubah, atau menghapus sumber dana. Anda melihat dalam mode baca.
+        </div>
+      )}
+
       <Card className="p-4">
-        <div className="relative max-w-md">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari kode atau nama sumber dana..." className={inputCls + ' pl-8 text-xs'} />
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[220px] flex-1 max-w-md">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari kode, nama, atau deskripsi sumber dana..." className={inputCls + ' pl-8 text-xs'} />
+          </div>
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'inactive')} className={selectCls + ' w-40 text-xs'}>
+            <option value="all">Semua Status</option>
+            <option value="active">Aktif</option>
+            <option value="inactive">Nonaktif</option>
+          </select>
+          <span className="ml-auto text-[11px] text-slate-400">{list.length} sumber dana</span>
         </div>
       </Card>
+
       <Card className="overflow-hidden">
-        {list.length === 0 ? <EmptyState title="Belum ada sumber dana" icon={Wallet} /> : (
+        {list.length === 0 ? (
+          <EmptyState
+            title="Tidak ada sumber dana"
+            description={totalCount === 0 ? 'Tambahkan sumber dana untuk mulai mengelompokkan transaksi.' : 'Tidak ada data yang sesuai dengan pencarian atau filter.'}
+            icon={Wallet}
+          />
+        ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
@@ -320,33 +411,50 @@ export function FundingSourcesView({ user, master, onToast, onChanged }: CommonP
                   <th className="px-4 py-3 font-semibold">Kode</th>
                   <th className="px-4 py-3 font-semibold">Nama Sumber Dana</th>
                   <th className="px-4 py-3 font-semibold">Deskripsi</th>
+                  <th className="px-4 py-3 font-semibold">Penggunaan</th>
                   <th className="px-4 py-3 font-semibold">Status</th>
                   {canManage && <th className="px-4 py-3 text-right font-semibold">Aksi</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {list.map((f) => (
-                  <tr key={f.id} className="hover:bg-emerald-50/30">
-                    <td className="px-4 py-2.5 font-bold text-slate-700">{f.code}</td>
-                    <td className="px-4 py-2.5 font-semibold text-slate-800">{f.name}</td>
-                    <td className="px-4 py-2.5 text-slate-500 max-w-md">{f.description || '-'}</td>
-                    <td className="px-4 py-2.5"><Badge tone={f.isActive ? 'emerald' : 'slate'}>{f.isActive ? 'Aktif' : 'Nonaktif'}</Badge></td>
-                    {canManage && (
-                      <td className="px-4 py-2.5 text-right">
-                        <Button size="xs" variant="ghost" icon={Pencil} onClick={() => openEdit(f)}>Edit</Button>
+                {list.map((f) => {
+                  const used = usageLabel(f);
+                  return (
+                    <tr key={f.id} className="hover:bg-emerald-50/30">
+                      <td className="px-4 py-2.5 font-bold whitespace-nowrap text-slate-700">{f.code}</td>
+                      <td className="px-4 py-2.5 font-semibold text-slate-800">{f.name}</td>
+                      <td className="px-4 py-2.5 max-w-md text-slate-500">{f.description || '-'}</td>
+                      <td className="px-4 py-2.5 whitespace-nowrap text-slate-500">
+                        {used ? <Badge tone="amber">{used}</Badge> : <span className="text-slate-400">Belum dipakai</span>}
                       </td>
-                    )}
-                  </tr>
-                ))}
+                      <td className="px-4 py-2.5"><Badge tone={f.isActive ? 'emerald' : 'slate'}>{f.isActive ? 'Aktif' : 'Nonaktif'}</Badge></td>
+                      {canManage && (
+                        <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            <Button size="xs" variant="ghost" icon={Pencil} onClick={() => openEdit(f)}>Edit</Button>
+                            <Button size="xs" variant="ghost" icon={Power} loading={togglingId === f.id} onClick={() => toggleActive(f)}>
+                              {f.isActive ? 'Nonaktifkan' : 'Aktifkan'}
+                            </Button>
+                            <Button size="xs" variant="ghost" icon={Trash2} onClick={() => setDeleteTarget(f)} className="text-rose-600 hover:bg-rose-50 hover:text-rose-700">
+                              Hapus
+                            </Button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
       </Card>
+
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editing ? 'Edit Sumber Dana' : 'Tambah Sumber Dana'}
+        title={editing ? `Edit Sumber Dana — ${editing.code}` : 'Tambah Sumber Dana'}
+        subtitle="Sumber dana membantu melacak asal penerimaan dan peruntukan anggaran."
         size="md"
         footer={
           <>
@@ -357,21 +465,60 @@ export function FundingSourcesView({ user, master, onToast, onChanged }: CommonP
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Kode" required>
-            <input value={form.code || ''} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="FS-09" className={inputCls} />
+            <input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="FS-09" className={inputCls} />
           </Field>
           <Field label="Nama Sumber Dana" required>
-            <input value={form.name || ''} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Dana BOS" className={inputCls} />
+            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Dana BOS" className={inputCls} />
           </Field>
           <Field label="Deskripsi" className="sm:col-span-2">
-            <textarea rows={2} value={form.description || ''} onChange={(e) => setForm({ ...form, description: e.target.value })} className={inputCls} />
+            <textarea rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Keterangan singkat asal atau peruntukan dana" className={inputCls} />
           </Field>
           <Field label="Status">
-            <select value={form.isActive !== false ? 'Aktif' : 'Nonaktif'} onChange={(e) => setForm({ ...form, isActive: e.target.value === 'Aktif' })} className={selectCls}>
+            <select value={form.isActive ? 'Aktif' : 'Nonaktif'} onChange={(e) => setForm({ ...form, isActive: e.target.value === 'Aktif' })} className={selectCls}>
               <option value="Aktif">Aktif</option>
               <option value="Nonaktif">Nonaktif</option>
             </select>
           </Field>
         </div>
+      </Modal>
+
+      <Modal
+        open={!!deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        title="Hapus Sumber Dana"
+        subtitle={deleteTarget ? `${deleteTarget.code} — ${deleteTarget.name}` : undefined}
+        size="sm"
+        footer={
+          deleteTarget && deleteUsage > 0 ? (
+            <>
+              <Button variant="secondary" onClick={() => setDeleteTarget(null)}>Tutup</Button>
+              {deleteTarget.isActive && (
+                <Button icon={Power} loading={togglingId === deleteTarget.id} onClick={() => toggleActive(deleteTarget)}>
+                  Nonaktifkan Saja
+                </Button>
+              )}
+            </>
+          ) : (
+            <>
+              <Button variant="secondary" onClick={() => setDeleteTarget(null)}>Batal</Button>
+              <Button variant="danger" icon={Trash2} loading={deleting} onClick={confirmDelete}>Hapus Permanen</Button>
+            </>
+          )
+        }
+      >
+        {deleteTarget && deleteUsage > 0 ? (
+          <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+            <p>
+              Sumber dana <b>{deleteTarget.name}</b> masih digunakan oleh <b>{usageLabel(deleteTarget)}</b> sehingga tidak dapat dihapus agar riwayat laporan tetap akurat.
+              {deleteTarget.isActive ? ' Anda dapat menonaktifkannya agar tidak dipilih pada transaksi baru.' : ' Statusnya saat ini sudah nonaktif.'}
+            </p>
+          </div>
+        ) : (
+          <p className="text-xs leading-relaxed text-slate-600">
+            Anda yakin ingin menghapus sumber dana <b>{deleteTarget?.name}</b> ({deleteTarget?.code})? Tindakan ini tidak dapat dibatalkan.
+          </p>
+        )}
       </Modal>
     </div>
   );
@@ -501,6 +648,312 @@ export function UnitsView({ user, master, onToast, onChanged }: CommonProps) {
             </select>
           </Field>
         </div>
+      </Modal>
+    </div>
+  );
+}
+
+// ==========================================
+// EXPENSE USERS (UNIT PENGGUNA DANA - KHUSUS PENGELUARAN)
+// ==========================================
+const EXPENSE_USER_TYPE_META: Record<ExpenseUserType, { label: string; tone: 'purple' | 'sky' | 'emerald' | 'slate' }> = {
+  panitia: { label: 'Panitia', tone: 'purple' },
+  instansi: { label: 'Instansi', tone: 'sky' },
+  bagian: { label: 'Bagian', tone: 'emerald' },
+  lainnya: { label: 'Lainnya', tone: 'slate' },
+};
+
+export function ExpenseUsersView({ user, master, onToast, onChanged }: CommonProps) {
+  const [search, setSearch] = useState('');
+  const [typeFilter, setTypeFilter] = useState<'all' | ExpenseUserType>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<ExpenseUser | null>(null);
+  const [form, setForm] = useState<{
+    code: string; name: string; userType: ExpenseUserType; unitId: string; description: string; isActive: boolean;
+  }>({
+    code: '', name: '', userType: 'panitia', unitId: '', description: '', isActive: true,
+  });
+  const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<ExpenseUser | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+
+  const canManage = ['super_admin', 'bendahara'].includes(user.roleCode) || hasPermission(user.permissions, 'expense_users.manage', user.roleCode);
+  const allItems = master.expenseUsers || [];
+  const q = search.trim().toLowerCase();
+  const list = allItems.filter((item) => {
+    if (typeFilter !== 'all' && item.userType !== typeFilter) return false;
+    if (statusFilter === 'active' && !item.isActive) return false;
+    if (statusFilter === 'inactive' && item.isActive) return false;
+    if (q && !`${item.code} ${item.name} ${item.description || ''} ${item.unitName || ''}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+
+  const panitiaCount = allItems.filter((i) => i.userType === 'panitia').length;
+  const instansiBagianCount = allItems.filter((i) => i.userType === 'instansi' || i.userType === 'bagian').length;
+  const usedCount = allItems.filter((i) => (i.transactionCount || 0) > 0).length;
+
+  const openCreate = () => {
+    setEditing(null);
+    setForm({ code: '', name: '', userType: 'panitia', unitId: '', description: '', isActive: true });
+    setModalOpen(true);
+  };
+
+  const openEdit = (item: ExpenseUser) => {
+    setEditing(item);
+    setForm({
+      code: item.code, name: item.name, userType: item.userType,
+      unitId: item.unitId || '', description: item.description || '', isActive: item.isActive,
+    });
+    setModalOpen(true);
+  };
+
+  const submit = async () => {
+    const payload = {
+      code: form.code.trim() || undefined,
+      name: form.name.trim(),
+      userType: form.userType,
+      unitId: form.unitId || null,
+      description: form.description.trim(),
+      isActive: form.isActive,
+    };
+    if (!payload.name) { onToast('Nama unit pengguna dana wajib diisi.'); return; }
+    setSaving(true);
+    try {
+      if (editing) {
+        await financeApi.updateExpenseUser(editing.id, { ...payload, code: form.code.trim() });
+        onToast(`Unit pengguna "${payload.name}" berhasil diperbarui.`);
+      } else {
+        await financeApi.createExpenseUser(payload);
+        onToast(`Unit pengguna "${payload.name}" berhasil ditambahkan.`);
+      }
+      setModalOpen(false);
+      await onChanged();
+    } catch (e: any) {
+      onToast(e.message || 'Gagal menyimpan unit pengguna dana.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleActive = async (item: ExpenseUser) => {
+    setTogglingId(item.id);
+    try {
+      await financeApi.updateExpenseUser(item.id, { isActive: !item.isActive });
+      onToast(`Unit pengguna "${item.name}" ${!item.isActive ? 'diaktifkan' : 'dinonaktifkan'}.`);
+      setDeleteTarget((cur) => (cur && cur.id === item.id ? null : cur));
+      await onChanged();
+    } catch (e: any) {
+      onToast(e.message || 'Gagal mengubah status unit pengguna dana.');
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await financeApi.deleteExpenseUser(deleteTarget.id);
+      onToast(`Unit pengguna "${deleteTarget.name}" berhasil dihapus.`);
+      setDeleteTarget(null);
+      await onChanged();
+    } catch (e: any) {
+      onToast(e.message || 'Gagal menghapus unit pengguna dana.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const deleteUsage = deleteTarget?.transactionCount || 0;
+
+  return (
+    <div className="space-y-5">
+      <SectionHeader
+        title="Unit Pengguna Dana"
+        subtitle="Master data khusus pencatatan Pengeluaran untuk mencatat panitia, instansi, atau bagian yang menggunakan dana."
+        actions={canManage ? <Button size="sm" icon={Plus} onClick={openCreate}>Tambah Pengguna Dana</Button> : undefined}
+      />
+
+      <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800">
+        <Users className="mt-0.5 h-4 w-4 shrink-0" />
+        <p>
+          Saat mencatat <b>Pengeluaran</b>, Anda dapat memilih <b>Unit / Bagian</b> (mis. MTs / Pesantren) sekaligus <b>Pengguna Dana / Panitia</b> (mis. Panitia Haflah / Instansi tertentu) sehingga kedua data tersimpan dan dapat difilter maupun diekspor terpisah.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatCard compact label="Total Pengguna Dana" value={`${allItems.length} data`} icon={Users} tone="emerald" />
+        <StatCard compact label="Panitia" value={`${panitiaCount} data`} tone="purple" />
+        <StatCard compact label="Instansi / Bagian" value={`${instansiBagianCount} data`} tone="sky" />
+        <StatCard compact label="Dipakai di Pengeluaran" value={`${usedCount} data`} tone="amber" />
+      </div>
+
+      <Card className="p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[220px] flex-1 max-w-md">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+            <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari kode, nama panitia/instansi, unit induk..." className={inputCls + ' pl-8 text-xs'} />
+          </div>
+          <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value as 'all' | ExpenseUserType)} className={selectCls + ' w-36 text-xs'}>
+            <option value="all">Semua Tipe</option>
+            <option value="panitia">Panitia</option>
+            <option value="instansi">Instansi</option>
+            <option value="bagian">Bagian</option>
+            <option value="lainnya">Lainnya</option>
+          </select>
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'inactive')} className={selectCls + ' w-36 text-xs'}>
+            <option value="all">Semua Status</option>
+            <option value="active">Aktif</option>
+            <option value="inactive">Nonaktif</option>
+          </select>
+          <span className="ml-auto text-[11px] text-slate-400">{list.length} data</span>
+        </div>
+      </Card>
+
+      <Card className="overflow-hidden">
+        {list.length === 0 ? (
+          <EmptyState
+            title="Belum ada unit pengguna dana"
+            description={allItems.length === 0 ? 'Tambahkan panitia, instansi, atau bagian yang sering menggunakan dana pengeluaran.' : 'Tidak ada data yang sesuai dengan pencarian atau filter.'}
+            icon={Users}
+            action={canManage && allItems.length === 0 ? <Button size="sm" icon={Plus} onClick={openCreate}>Tambah Pengguna Dana</Button> : undefined}
+          />
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 text-[10px] uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-4 py-3 font-semibold">Kode</th>
+                  <th className="px-4 py-3 font-semibold">Nama Pengguna Dana</th>
+                  <th className="px-4 py-3 font-semibold">Tipe</th>
+                  <th className="px-4 py-3 font-semibold">Unit / Bagian Induk</th>
+                  <th className="px-4 py-3 font-semibold">Deskripsi</th>
+                  <th className="px-4 py-3 font-semibold">Penggunaan</th>
+                  <th className="px-4 py-3 font-semibold">Status</th>
+                  {canManage && <th className="px-4 py-3 text-right font-semibold">Aksi</th>}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {list.map((item) => {
+                  const meta = EXPENSE_USER_TYPE_META[item.userType] || EXPENSE_USER_TYPE_META.lainnya;
+                  return (
+                    <tr key={item.id} className="hover:bg-emerald-50/30">
+                      <td className="px-4 py-2.5 font-bold whitespace-nowrap text-slate-700">{item.code}</td>
+                      <td className="px-4 py-2.5 font-semibold text-slate-800">{item.name}</td>
+                      <td className="px-4 py-2.5"><Badge tone={meta.tone}>{meta.label}</Badge></td>
+                      <td className="px-4 py-2.5 text-slate-600">{item.unitName || '-'}</td>
+                      <td className="px-4 py-2.5 max-w-xs text-slate-500">{item.description || '-'}</td>
+                      <td className="px-4 py-2.5 whitespace-nowrap">
+                        {item.transactionCount ? <Badge tone="amber">{item.transactionCount} transaksi</Badge> : <span className="text-slate-400">Belum dipakai</span>}
+                      </td>
+                      <td className="px-4 py-2.5"><Badge tone={item.isActive ? 'emerald' : 'slate'}>{item.isActive ? 'Aktif' : 'Nonaktif'}</Badge></td>
+                      {canManage && (
+                        <td className="px-4 py-2.5 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            <Button size="xs" variant="ghost" icon={Pencil} onClick={() => openEdit(item)}>Edit</Button>
+                            <Button size="xs" variant="ghost" icon={Power} loading={togglingId === item.id} onClick={() => toggleActive(item)}>
+                              {item.isActive ? 'Nonaktifkan' : 'Aktifkan'}
+                            </Button>
+                            <Button size="xs" variant="ghost" icon={Trash2} onClick={() => setDeleteTarget(item)} className="text-rose-600 hover:bg-rose-50 hover:text-rose-700">
+                              Hapus
+                            </Button>
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Card>
+
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editing ? `Edit Pengguna Dana — ${editing.code}` : 'Tambah Unit Pengguna Dana'}
+        subtitle="Dipakai khusus pada form pencatatan Pengeluaran (tidak memengaruhi Pemasukan)."
+        size="md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setModalOpen(false)}>Batal</Button>
+            <Button icon={CheckCircle2} loading={saving} onClick={submit}>Simpan</Button>
+          </>
+        }
+      >
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field label="Kode" hint="Kosongkan agar dibuat otomatis">
+            <input value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} placeholder="UP-01" className={inputCls} />
+          </Field>
+          <Field label="Tipe" required>
+            <select value={form.userType} onChange={(e) => setForm({ ...form, userType: e.target.value as ExpenseUserType })} className={selectCls}>
+              <option value="panitia">Panitia</option>
+              <option value="instansi">Instansi</option>
+              <option value="bagian">Bagian</option>
+              <option value="lainnya">Lainnya</option>
+            </select>
+          </Field>
+          <Field label="Nama Pengguna Dana" required className="sm:col-span-2">
+            <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Contoh: Panitia Haflah / Bagian Dapur / Dinas Kesehatan" className={inputCls} />
+          </Field>
+          <Field label="Unit / Bagian Induk (Opsional)" hint="Otomatis terisi sebagai default saat dipilih di Pengeluaran">
+            <select value={form.unitId} onChange={(e) => setForm({ ...form, unitId: e.target.value })} className={selectCls}>
+              <option value="">— Semua / Tidak Terikat —</option>
+              {master.units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+            </select>
+          </Field>
+          <Field label="Status">
+            <select value={form.isActive ? 'Aktif' : 'Nonaktif'} onChange={(e) => setForm({ ...form, isActive: e.target.value === 'Aktif' })} className={selectCls}>
+              <option value="Aktif">Aktif</option>
+              <option value="Nonaktif">Nonaktif</option>
+            </select>
+          </Field>
+          <Field label="Deskripsi" className="sm:col-span-2">
+            <textarea rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Catatan singkat mengenai panitia, instansi, atau bagian ini" className={inputCls} />
+          </Field>
+        </div>
+      </Modal>
+
+      <Modal
+        open={!!deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        title="Hapus Unit Pengguna Dana"
+        subtitle={deleteTarget ? `${deleteTarget.code} — ${deleteTarget.name}` : undefined}
+        size="sm"
+        footer={
+          deleteTarget && deleteUsage > 0 ? (
+            <>
+              <Button variant="secondary" onClick={() => setDeleteTarget(null)}>Tutup</Button>
+              {deleteTarget.isActive && (
+                <Button icon={Power} loading={togglingId === deleteTarget.id} onClick={() => toggleActive(deleteTarget)}>
+                  Nonaktifkan Saja
+                </Button>
+              )}
+            </>
+          ) : (
+            <>
+              <Button variant="secondary" onClick={() => setDeleteTarget(null)}>Batal</Button>
+              <Button variant="danger" icon={Trash2} loading={deleting} onClick={confirmDelete}>Hapus Permanen</Button>
+            </>
+          )
+        }
+      >
+        {deleteTarget && deleteUsage > 0 ? (
+          <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+            <p>
+              Unit pengguna <b>{deleteTarget.name}</b> masih digunakan oleh <b>{deleteUsage} transaksi pengeluaran</b> sehingga tidak dapat dihapus agar riwayat pengeluaran tetap utuh.
+              {deleteTarget.isActive ? ' Anda dapat menonaktifkannya agar tidak dipilih pada transaksi baru.' : ' Statusnya saat ini sudah nonaktif.'}
+            </p>
+          </div>
+        ) : (
+          <p className="text-xs leading-relaxed text-slate-600">
+            Anda yakin ingin menghapus unit pengguna dana <b>{deleteTarget?.name}</b> ({deleteTarget?.code})? Tindakan ini tidak dapat dibatalkan.
+          </p>
+        )}
       </Modal>
     </div>
   );

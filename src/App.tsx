@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { LoginView } from './finance/LoginView';
 import { FinanceApp } from './finance/FinanceApp';
@@ -8,6 +8,7 @@ import { FinanceUser } from './finance/types';
 export default function App() {
   const [user, setUser] = useState<FinanceUser | null>(null);
   const [checking, setChecking] = useState(true);
+  const requestedPathRef = useRef<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -32,11 +33,30 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    document.title = 'SIMKEU — Pesantren Modern Raudhatussalam Mahato';
-  }, []);
+    if (checking || user) return;
+    const currentPath = window.location.pathname;
+    if (currentPath !== '/login') {
+      if (currentPath && currentPath !== '/') {
+        requestedPathRef.current = currentPath;
+      }
+      window.history.replaceState(null, '', '/login');
+    }
+    document.title = 'Masuk | SIMKEU — Pesantren Modern Raudhatussalam Mahato';
+  }, [checking, user]);
+
+  const handleLogin = (loggedInUser: FinanceUser) => {
+    const target = requestedPathRef.current || '/dashboard';
+    requestedPathRef.current = null;
+    if (window.location.pathname !== target) {
+      window.history.replaceState(null, '', target);
+    }
+    setUser(loggedInUser);
+  };
 
   const handleLogout = async () => {
     await financeApi.logout();
+    requestedPathRef.current = null;
+    window.history.replaceState(null, '', '/login');
     setUser(null);
   };
 
@@ -54,7 +74,7 @@ export default function App() {
   }
 
   if (!user) {
-    return <LoginView onLogin={setUser} />;
+    return <LoginView onLogin={handleLogin} />;
   }
 
   return <FinanceApp user={user} onLogout={handleLogout} />;
