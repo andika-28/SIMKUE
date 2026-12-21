@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Plus, Search, Upload, Copy, Eye, Trash2, Send, CheckCircle2, XCircle, RotateCcw,
   Paperclip, Download, FileSpreadsheet, RefreshCw, Pencil, FileUp, X, AlertTriangle,
-  ArrowDownLeft, ArrowUpRight, ReceiptText, Layers, Clock,
+  ArrowDownLeft, ArrowUpRight, ReceiptText, Layers, Clock, ChevronDown, ChevronUp,
 } from 'lucide-react';
 import { financeApi } from '../api';
 import {
@@ -81,6 +81,8 @@ export function TransactionsView({
     name: string; userType: ExpenseUserType; unitId: string; description: string;
   }>({ name: '', userType: 'panitia', unitId: '', description: '' });
   const [quickAddSaving, setQuickAddSaving] = useState(false);
+  const [showExpenseExtra, setShowExpenseExtra] = useState(false);
+  const [showBatchExtra, setShowBatchExtra] = useState(false);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'single' | 'batch'>('single');
@@ -203,10 +205,13 @@ export function TransactionsView({
       });
       const cat = master.categories.find((c) => c.id === duplicateFrom.categoryId);
       setParentId(cat?.parentId || '');
+      setShowExpenseExtra(!isIncome && !!(duplicateFrom.partyName || duplicateFrom.receiptNumber || duplicateFrom.description));
     } else {
       setForm(emptyRow());
       setParentId('');
+      setShowExpenseExtra(false);
     }
+    setShowBatchExtra(false);
     setModalMode('single');
     setModalOpen(true);
   };
@@ -230,6 +235,7 @@ export function TransactionsView({
     });
     const cat = master.categories.find((c) => c.id === tx.categoryId);
     setParentId(cat?.parentId || '');
+    setShowExpenseExtra(!isIncome && !!(tx.partyName || tx.receiptNumber || tx.description));
     setModalMode('single');
     setModalOpen(true);
   };
@@ -522,6 +528,30 @@ export function TransactionsView({
     </select>
   );
 
+  const extraFilledCount = [
+    form.partyName.trim(),
+    form.receiptNumber.trim(),
+    form.description.trim(),
+    !editingTx && files.length > 0 ? 'file' : '',
+  ].filter(Boolean).length;
+
+  const renderMergedCategorySelect = (value: string, onChange: (v: string) => void, className = selectCls) => (
+    <select value={value} onChange={(e) => onChange(e.target.value)} className={className}>
+      <option value="">Pilih Kategori</option>
+      {parentCategories.map((p) => {
+        const children = leafCategories.filter((c) => c.parentId === p.id);
+        if (children.length === 0) return null;
+        return (
+          <optgroup key={p.id} label={p.name}>
+            {children.map((c) => (
+              <option key={c.id} value={c.id}>{c.name}{c.coaCode ? ` (${c.coaCode})` : ''}</option>
+            ))}
+          </optgroup>
+        );
+      })}
+    </select>
+  );
+
   return (
     <div className="space-y-5">
       <SectionHeader
@@ -718,47 +748,106 @@ export function TransactionsView({
         }
       >
         {modalMode === 'single' ? (
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Field label="Tanggal Transaksi" required>
-                <input type="date" value={form.transactionDate} onChange={(e) => setForm({ ...form, transactionDate: e.target.value })} className={inputCls} />
-              </Field>
-              <Field label="Kategori Utama" required>
-                <select
-                  value={parentId}
-                  onChange={(e) => {
-                    const pid = e.target.value;
-                    setParentId(pid);
-                    const firstChild = leafCategories.find((c) => c.parentId === pid);
-                    setForm({ ...form, categoryId: firstChild ? firstChild.id : '' });
-                  }}
-                  className={selectCls}
-                >
-                  <option value="">Pilih Kategori Utama</option>
-                  {parentCategories.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-                </select>
-              </Field>
-              <Field label={isIncome ? 'Subkategori Pemasukan' : 'Subkategori Pengeluaran'} required className="sm:col-span-2">
-                <select
-                  value={form.categoryId}
-                  onChange={(e) => setForm({ ...form, categoryId: e.target.value })}
-                  className={selectCls}
-                  disabled={!parentId}
-                >
-                  <option value="">Pilih Subkategori</option>
-                  {leafCategories.filter((c) => !parentId || c.parentId === parentId).map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}{c.coaCode ? ` (${c.coaCode})` : ''}</option>
-                  ))}
-                </select>
-              </Field>
-              <Field label={isIncome ? 'Unit Penerima' : 'Unit / Bagian'}>
-                <select value={form.unitId} onChange={(e) => setForm({ ...form, unitId: e.target.value })} className={selectCls}>
-                  <option value="">Pilih Unit / Bagian</option>
-                  {master.units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-                </select>
-              </Field>
-              {!isIncome && (
-                <Field label="Pengguna Dana / Panitia (Opsional)" hint="Isi jika pengeluaran atas nama panitia, instansi, atau bagian tertentu">
+          isIncome ? (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field label="Tanggal Transaksi" required>
+                  <input type="date" value={form.transactionDate} onChange={(e) => setForm({ ...form, transactionDate: e.target.value })} className={inputCls} />
+                </Field>
+                <Field label="Kategori Utama" required>
+                  <select
+                    value={parentId}
+                    onChange={(e) => {
+                      const pid = e.target.value;
+                      setParentId(pid);
+                      const firstChild = leafCategories.find((c) => c.parentId === pid);
+                      setForm({ ...form, categoryId: firstChild ? firstChild.id : '' });
+                    }}
+                    className={selectCls}
+                  >
+                    <option value="">Pilih Kategori Utama</option>
+                    {parentCategories.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </select>
+                </Field>
+                <Field label="Subkategori Pemasukan" required className="sm:col-span-2">
+                  <select
+                    value={form.categoryId}
+                    onChange={(e) => setForm({ ...form, categoryId: e.target.value })}
+                    className={selectCls}
+                    disabled={!parentId}
+                  >
+                    <option value="">Pilih Subkategori</option>
+                    {leafCategories.filter((c) => !parentId || c.parentId === parentId).map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}{c.coaCode ? ` (${c.coaCode})` : ''}</option>
+                    ))}
+                  </select>
+                </Field>
+                <Field label="Unit Penerima">
+                  <select value={form.unitId} onChange={(e) => setForm({ ...form, unitId: e.target.value })} className={selectCls}>
+                    <option value="">Pilih Unit / Bagian</option>
+                    {master.units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                  </select>
+                </Field>
+                <Field label="Sumber Dana">
+                  <select value={form.fundingSourceId} onChange={(e) => setForm({ ...form, fundingSourceId: e.target.value })} className={selectCls}>
+                    <option value="">Pilih Sumber Dana</option>
+                    {master.fundingSources.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                  </select>
+                </Field>
+                <Field label="Rekening Tujuan" required>
+                  <select value={form.financialAccountId} onChange={(e) => setForm({ ...form, financialAccountId: e.target.value })} className={selectCls}>
+                    <option value="">Pilih Rekening</option>
+                    {activeAccounts.map((a) => <option key={a.id} value={a.id}>{a.name} — {formatRupiah(a.balance)}</option>)}
+                  </select>
+                </Field>
+                <Field label="Nominal (Rp)" required>
+                  <input type="number" min={0} step={100} value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} placeholder="0" className={inputCls} />
+                </Field>
+                <Field label="Nama Pemberi / Pihak Penyetor (Opsional)">
+                  <input value={form.partyName} onChange={(e) => setForm({ ...form, partyName: e.target.value })} placeholder="contoh: Rekap Aplikasi Pembayaran Santri" className={inputCls} />
+                </Field>
+                <Field label="Nomor Referensi (Opsional)">
+                  <input value={form.referenceNumber} onChange={(e) => setForm({ ...form, referenceNumber: e.target.value })} placeholder="RKP-202612" className={inputCls} />
+                </Field>
+                <Field label="Deskripsi" className="sm:col-span-2">
+                  <textarea rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Contoh: Rekap penerimaan SPP bulan Desember 2026" className={inputCls} />
+                </Field>
+                {!editingTx && (
+                  <Field label="Lampiran Bukti (Opsional, maks 4MB per file)" className="sm:col-span-2">
+                    <input
+                      type="file"
+                      multiple
+                      accept="image/*,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
+                      onChange={(e) => setFiles(Array.from(e.target.files || []))}
+                      className="block w-full text-xs text-slate-500 file:mr-3 file:rounded-lg file:border file:border-emerald-200 file:bg-emerald-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-emerald-800 hover:file:bg-emerald-100"
+                    />
+                    {files.length > 0 && (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {files.map((f) => (
+                          <Badge key={f.name} tone="slate"><Paperclip className="h-3 w-3" />{f.name} ({Math.ceil(f.size / 1024)} KB)</Badge>
+                        ))}
+                      </div>
+                    )}
+                  </Field>
+                )}
+              </div>
+              <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 px-3 py-2.5 text-[11px] text-emerald-800">
+                <b>Jurnal otomatis:</b> Debit Rekening tujuan / Kredit akun pendapatan kategori.{master.settings?.finance_config?.approval_required !== false ? ' Transaksi tersimpan sebagai Draft lalu diajukan untuk persetujuan.' : ' Transaksi langsung diposting ke jurnal.'}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <Field label="Tanggal" required>
+                  <input type="date" value={form.transactionDate} onChange={(e) => setForm({ ...form, transactionDate: e.target.value })} className={inputCls} />
+                </Field>
+                <Field label="Unit / Bagian">
+                  <select value={form.unitId} onChange={(e) => setForm({ ...form, unitId: e.target.value })} className={selectCls}>
+                    <option value="">Pilih Unit / Bagian</option>
+                    {master.units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                  </select>
+                </Field>
+                <Field label="Pengguna Dana / Panitia">
                   <div className="flex gap-1.5">
                     <select
                       value={form.expenseUserId}
@@ -795,59 +884,97 @@ export function TransactionsView({
                     </Button>
                   </div>
                 </Field>
-              )}
-              <Field label={isIncome ? 'Sumber Dana' : 'Sumber Anggaran'}>
-                <select value={form.fundingSourceId} onChange={(e) => setForm({ ...form, fundingSourceId: e.target.value })} className={selectCls}>
-                  <option value="">Pilih Sumber Dana</option>
-                  {master.fundingSources.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-                </select>
-              </Field>
-              <Field label={isIncome ? 'Rekening Tujuan' : 'Rekening Asal'} required>
-                <select value={form.financialAccountId} onChange={(e) => setForm({ ...form, financialAccountId: e.target.value })} className={selectCls}>
-                  <option value="">Pilih Rekening</option>
-                  {activeAccounts.map((a) => <option key={a.id} value={a.id}>{a.name} — {formatRupiah(a.balance)}</option>)}
-                </select>
-              </Field>
-              <Field label="Nominal (Rp)" required>
-                <input type="number" min={0} step={100} value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} placeholder="0" className={inputCls} />
-              </Field>
-              <Field label={isIncome ? 'Nama Pemberi / Pihak Penyetor (Opsional)' : 'Nama Penerima Pembayaran'}>
-                <input value={form.partyName} onChange={(e) => setForm({ ...form, partyName: e.target.value })} placeholder={isIncome ? 'contoh: Rekap Aplikasi Pembayaran Santri' : 'contoh: PLN / Toko Maju Jaya'} className={inputCls} />
-              </Field>
-              <Field label={isIncome ? 'Nomor Referensi (Opsional)' : 'Nomor Kuitansi'}>
-                <input value={isIncome ? form.referenceNumber : form.receiptNumber} onChange={(e) => setForm(isIncome ? { ...form, referenceNumber: e.target.value } : { ...form, receiptNumber: e.target.value })} placeholder={isIncome ? 'RKP-202612' : 'KW-2026-0100'} className={inputCls} />
-              </Field>
-              <Field label="Deskripsi" className="sm:col-span-2">
-                <textarea rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder={isIncome ? 'Contoh: Rekap penerimaan SPP bulan Desember 2026' : 'Contoh: Pembayaran tagihan listrik pesantren bulan Desember 2026'} className={inputCls} />
-              </Field>
-              {!editingTx && (
-                <Field label="Lampiran Bukti (Opsional, maks 4MB per file)" className="sm:col-span-2">
-                  <input
-                    type="file"
-                    multiple
-                    accept="image/*,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
-                    onChange={(e) => setFiles(Array.from(e.target.files || []))}
-                    className="block w-full text-xs text-slate-500 file:mr-3 file:rounded-lg file:border file:border-emerald-200 file:bg-emerald-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-emerald-800 hover:file:bg-emerald-100"
-                  />
-                  {files.length > 0 && (
-                    <div className="mt-1.5 flex flex-wrap gap-1.5">
-                      {files.map((f) => (
-                        <Badge key={f.name} tone="slate"><Paperclip className="h-3 w-3" />{f.name} ({Math.ceil(f.size / 1024)} KB)</Badge>
-                      ))}
-                    </div>
-                  )}
+                <Field label="Sumber Dana">
+                  <select value={form.fundingSourceId} onChange={(e) => setForm({ ...form, fundingSourceId: e.target.value })} className={selectCls}>
+                    <option value="">Pilih Sumber Dana</option>
+                    {master.fundingSources.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                  </select>
                 </Field>
-              )}
+                <Field label="Rekening Asal" required>
+                  <select value={form.financialAccountId} onChange={(e) => setForm({ ...form, financialAccountId: e.target.value })} className={selectCls}>
+                    <option value="">Pilih Rekening Asal</option>
+                    {activeAccounts.map((a) => <option key={a.id} value={a.id}>{a.name} — {formatRupiah(a.balance)}</option>)}
+                  </select>
+                </Field>
+                <Field label="Kategori" required>
+                  {renderMergedCategorySelect(form.categoryId, (val) => setForm({ ...form, categoryId: val }))}
+                </Field>
+                <Field label="Nominal (Rp)" required className="sm:col-span-2">
+                  <input type="number" min={0} step={100} value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} placeholder="0" className={inputCls + ' text-base font-bold'} />
+                </Field>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-slate-50/50">
+                <button
+                  type="button"
+                  onClick={() => setShowExpenseExtra((v) => !v)}
+                  className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs font-semibold text-slate-700 hover:text-emerald-800"
+                >
+                  <span className="flex items-center gap-2">
+                    <span>Detail Tambahan (Opsional)</span>
+                    {extraFilledCount > 0 ? (
+                      <Badge tone="emerald">{extraFilledCount} terisi</Badge>
+                    ) : (
+                      <span className="font-normal text-slate-400">Penerima, kuitansi, deskripsi, lampiran</span>
+                    )}
+                  </span>
+                  {showExpenseExtra ? <ChevronUp className="h-4 w-4 text-slate-400" /> : <ChevronDown className="h-4 w-4 text-slate-400" />}
+                </button>
+                {showExpenseExtra && (
+                  <div className="grid grid-cols-1 gap-3 border-t border-slate-200 p-3.5 sm:grid-cols-2">
+                    <Field label="Nama Penerima Pembayaran">
+                      <input value={form.partyName} onChange={(e) => setForm({ ...form, partyName: e.target.value })} placeholder="contoh: PLN / Toko Maju Jaya" className={inputCls} />
+                    </Field>
+                    <Field label="Nomor Kuitansi">
+                      <input value={form.receiptNumber} onChange={(e) => setForm({ ...form, receiptNumber: e.target.value })} placeholder="KW-2026-0100" className={inputCls} />
+                    </Field>
+                    <Field label="Deskripsi" className="sm:col-span-2">
+                      <textarea rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Contoh: Pembelian perlengkapan kegiatan" className={inputCls} />
+                    </Field>
+                    {!editingTx && (
+                      <Field label="Lampiran Bukti (maks 4MB per file)" className="sm:col-span-2">
+                        <input
+                          type="file"
+                          multiple
+                          accept="image/*,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
+                          onChange={(e) => setFiles(Array.from(e.target.files || []))}
+                          className="block w-full text-xs text-slate-500 file:mr-3 file:rounded-lg file:border file:border-emerald-200 file:bg-emerald-50 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-emerald-800 hover:file:bg-emerald-100"
+                        />
+                        {files.length > 0 && (
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {files.map((f) => (
+                              <Badge key={f.name} tone="slate"><Paperclip className="h-3 w-3" />{f.name} ({Math.ceil(f.size / 1024)} KB)</Badge>
+                            ))}
+                          </div>
+                        )}
+                      </Field>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 px-3 py-2.5 text-[11px] text-emerald-800">
+                <b>Jurnal otomatis:</b> Debit akun beban kategori / Kredit Rekening asal.{master.settings?.finance_config?.approval_required !== false ? ' Transaksi tersimpan sebagai Draft lalu diajukan untuk persetujuan.' : ' Transaksi langsung diposting ke jurnal.'}
+              </div>
             </div>
-            <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 px-3 py-2.5 text-[11px] text-emerald-800">
-              <b>Jurnal otomatis:</b> {isIncome ? 'Debit Rekening tujuan / Kredit akun pendapatan kategori.' : 'Debit akun beban kategori / Kredit Rekening asal.'}{master.settings?.finance_config?.approval_required !== false ? ' Transaksi tersimpan sebagai Draft lalu diajukan untuk persetujuan.' : ' Transaksi langsung diposting ke jurnal.'}
-            </div>
-          </div>
+          )
         ) : (
           <div className="space-y-3">
-            <p className="text-xs text-slate-500">
-              Catat beberapa transaksi {isIncome ? 'pemasukan' : 'pengeluaran'} dalam satu sesi. Setiap baris memiliki kategori dan rekening sendiri.
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-slate-500">
+                Catat beberapa transaksi {isIncome ? 'pemasukan' : 'pengeluaran'} dalam satu sesi. Setiap baris memiliki kategori dan rekening sendiri.
+              </p>
+              {!isIncome && (
+                <button
+                  type="button"
+                  onClick={() => setShowBatchExtra((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-emerald-300 hover:text-emerald-800"
+                >
+                  {showBatchExtra ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+                  {showBatchExtra ? 'Sembunyikan Detail Tambahan' : 'Tampilkan Detail Tambahan'}
+                </button>
+              )}
+            </div>
             {batchRows.map((row, idx) => (
               <div key={row.key} className="rounded-xl border border-slate-200 bg-slate-50/50 p-3">
                 <div className="mb-2 flex items-center justify-between">
@@ -858,32 +985,62 @@ export function TransactionsView({
                     </button>
                   )}
                 </div>
-                <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
-                  <Field label="Tanggal" required>
-                    <input type="date" value={row.transactionDate} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, transactionDate: e.target.value } : r))} className={inputCls + ' text-xs'} />
-                  </Field>
-                  <Field label="Subkategori" required className="md:col-span-1">
-                    <select value={row.categoryId} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, categoryId: e.target.value } : r))} className={selectCls + ' text-xs'}>
-                      <option value="">Pilih</option>
-                      {leafCategories.map((c) => (
-                        <option key={c.id} value={c.id}>{c.parentName ? `${c.parentName} / ` : ''}{c.name}</option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label="Rekening" required>
-                    <select value={row.financialAccountId} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, financialAccountId: e.target.value } : r))} className={selectCls + ' text-xs'}>
-                      <option value="">Pilih</option>
-                      {activeAccounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-                    </select>
-                  </Field>
-                  <Field label={isIncome ? 'Unit' : 'Unit / Bagian'}>
-                    <select value={row.unitId} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, unitId: e.target.value } : r))} className={selectCls + ' text-xs'}>
-                      <option value="">Pilih</option>
-                      {master.units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-                    </select>
-                  </Field>
-                  {!isIncome && (
-                    <Field label="Pengguna Dana / Panitia">
+                {isIncome ? (
+                  <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
+                    <Field label="Tanggal" required>
+                      <input type="date" value={row.transactionDate} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, transactionDate: e.target.value } : r))} className={inputCls + ' text-xs'} />
+                    </Field>
+                    <Field label="Subkategori" required className="md:col-span-1">
+                      <select value={row.categoryId} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, categoryId: e.target.value } : r))} className={selectCls + ' text-xs'}>
+                        <option value="">Pilih</option>
+                        {leafCategories.map((c) => (
+                          <option key={c.id} value={c.id}>{c.parentName ? `${c.parentName} / ` : ''}{c.name}</option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field label="Rekening" required>
+                      <select value={row.financialAccountId} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, financialAccountId: e.target.value } : r))} className={selectCls + ' text-xs'}>
+                        <option value="">Pilih</option>
+                        {activeAccounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                      </select>
+                    </Field>
+                    <Field label="Unit">
+                      <select value={row.unitId} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, unitId: e.target.value } : r))} className={selectCls + ' text-xs'}>
+                        <option value="">Pilih</option>
+                        {master.units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                      </select>
+                    </Field>
+                    <Field label="Sumber Dana">
+                      <select value={row.fundingSourceId} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, fundingSourceId: e.target.value } : r))} className={selectCls + ' text-xs'}>
+                        <option value="">Pilih</option>
+                        {master.fundingSources.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                      </select>
+                    </Field>
+                    <Field label="Nominal" required>
+                      <input type="number" min={0} value={row.amount} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, amount: e.target.value } : r))} className={inputCls + ' text-xs'} />
+                    </Field>
+                    <Field label="Pihak Penyetor" className="md:col-span-2">
+                      <input value={row.partyName} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, partyName: e.target.value } : r))} className={inputCls + ' text-xs'} />
+                    </Field>
+                    <Field label="Deskripsi" className="md:col-span-3">
+                      <input value={row.description} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, description: e.target.value } : r))} className={inputCls + ' text-xs'} />
+                    </Field>
+                    <Field label="Referensi">
+                      <input value={row.referenceNumber} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, referenceNumber: e.target.value } : r))} className={inputCls + ' text-xs'} />
+                    </Field>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
+                    <Field label="Tanggal" required>
+                      <input type="date" value={row.transactionDate} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, transactionDate: e.target.value } : r))} className={inputCls + ' text-xs'} />
+                    </Field>
+                    <Field label="Unit / Bagian">
+                      <select value={row.unitId} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, unitId: e.target.value } : r))} className={selectCls + ' text-xs'}>
+                        <option value="">Pilih</option>
+                        {master.units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                      </select>
+                    </Field>
+                    <Field label="Pengguna Dana">
                       <select
                         value={row.expenseUserId}
                         onChange={(e) => {
@@ -903,26 +1060,43 @@ export function TransactionsView({
                         ))}
                       </select>
                     </Field>
-                  )}
-                  <Field label="Sumber Dana">
-                    <select value={row.fundingSourceId} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, fundingSourceId: e.target.value } : r))} className={selectCls + ' text-xs'}>
-                      <option value="">Pilih</option>
-                      {master.fundingSources.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-                    </select>
-                  </Field>
-                  <Field label="Nominal" required>
-                    <input type="number" min={0} value={row.amount} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, amount: e.target.value } : r))} className={inputCls + ' text-xs'} />
-                  </Field>
-                  <Field label={isIncome ? 'Pihak Penyetor' : 'Penerima'} className="md:col-span-2">
-                    <input value={row.partyName} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, partyName: e.target.value } : r))} className={inputCls + ' text-xs'} />
-                  </Field>
-                  <Field label="Deskripsi" className="md:col-span-3">
-                    <input value={row.description} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, description: e.target.value } : r))} className={inputCls + ' text-xs'} />
-                  </Field>
-                  <Field label={isIncome ? 'Referensi' : 'Kuitansi'}>
-                    <input value={isIncome ? row.referenceNumber : row.receiptNumber} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? (isIncome ? { ...r, referenceNumber: e.target.value } : { ...r, receiptNumber: e.target.value }) : r))} className={inputCls + ' text-xs'} />
-                  </Field>
-                </div>
+                    <Field label="Sumber Dana">
+                      <select value={row.fundingSourceId} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, fundingSourceId: e.target.value } : r))} className={selectCls + ' text-xs'}>
+                        <option value="">Pilih</option>
+                        {master.fundingSources.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
+                      </select>
+                    </Field>
+                    <Field label="Rekening Asal" required>
+                      <select value={row.financialAccountId} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, financialAccountId: e.target.value } : r))} className={selectCls + ' text-xs'}>
+                        <option value="">Pilih</option>
+                        {activeAccounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+                      </select>
+                    </Field>
+                    <Field label="Kategori" required className="md:col-span-2">
+                      {renderMergedCategorySelect(
+                        row.categoryId,
+                        (val) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, categoryId: val } : r)),
+                        selectCls + ' text-xs'
+                      )}
+                    </Field>
+                    <Field label="Nominal (Rp)" required>
+                      <input type="number" min={0} value={row.amount} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, amount: e.target.value } : r))} className={inputCls + ' text-xs font-semibold'} />
+                    </Field>
+                    {showBatchExtra && (
+                      <>
+                        <Field label="Penerima" className="md:col-span-1">
+                          <input value={row.partyName} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, partyName: e.target.value } : r))} className={inputCls + ' text-xs'} />
+                        </Field>
+                        <Field label="No. Kuitansi">
+                          <input value={row.receiptNumber} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, receiptNumber: e.target.value } : r))} className={inputCls + ' text-xs'} />
+                        </Field>
+                        <Field label="Deskripsi" className="md:col-span-2">
+                          <input value={row.description} onChange={(e) => setBatchRows(batchRows.map((r) => r.key === row.key ? { ...r, description: e.target.value } : r))} className={inputCls + ' text-xs'} />
+                        </Field>
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
             <Button variant="secondary" size="sm" icon={Plus} onClick={() => setBatchRows([...batchRows, emptyRow()])}>Tambah Baris</Button>
