@@ -647,8 +647,8 @@ export function SettingsView({
                 <span>
                   <span className="block text-xs font-bold text-slate-800">Wajibkan Alur Persetujuan Transaksi</span>
                   <span className="block text-[11px] text-slate-500">
-                    Bila aktif: Bendahara membuat transaksi Draft → mengajukan → Pimpinan/Direktur menyetujui → jurnal diposting otomatis.
-                    Bila nonaktif: transaksi baru langsung diposting ke jurnal (tidak disarankan untuk operasional normal).
+                    Bila aktif: Bendahara membuat transaksi Draft → mengajukan → Super Admin menyetujui → jurnal diposting otomatis.
+                    Bila nonaktif: transaksi baru langsung diposting ke jurnal.
                   </span>
                 </span>
               </label>

@@ -134,7 +134,7 @@ export function hasPermission(permissions: string[] | undefined, code: string, r
 }
 
 export function canApprove(user: { roleCode: string; permissions: string[] }): boolean {
-  return ['super_admin', 'pimpinan', 'direktur'].includes(user.roleCode) || hasPermission(user.permissions, 'transactions.approve');
+  return user.roleCode === 'super_admin' || hasPermission(user.permissions, 'transactions.approve');
 }
 
 export function canCreateTx(user: { roleCode: string; permissions: string[] }): boolean {

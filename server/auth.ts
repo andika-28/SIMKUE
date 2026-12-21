@@ -71,10 +71,7 @@ declare global {
 
 const ROLE_LEGACY_MAP: Record<string, string> = {
   super_admin: 'Super Admin',
-  pimpinan: 'Pimpinan Pesantren',
-  direktur: 'Direktur',
   bendahara: 'Bendahara',
-  auditor: 'Auditor',
 };
 
 export function roleDisplayName(code: string): string {

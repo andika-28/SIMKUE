@@ -8,10 +8,7 @@ import { FinanceUser } from './types';
 
 const DEMO_ACCOUNTS: { username: string; password: string; label: string; role: string }[] = [
   { username: 'admin', password: 'admin123', label: 'Super Admin', role: 'Akses penuh sistem' },
-  { username: 'bendahara1', password: 'bendahara123', label: 'Bendahara', role: 'Catat transaksi & rekening' },
-  { username: 'pimpinan', password: 'pimpinan123', label: 'Pimpinan', role: 'Dashboard & persetujuan' },
-  { username: 'direktur', password: 'direktur123', label: 'Direktur', role: 'Laporan & persetujuan' },
-  { username: 'auditor', password: 'auditor123', label: 'Auditor', role: 'Periksa jurnal & audit trail' },
+  { username: 'bendahara', password: 'bendahara123', label: 'Bendahara', role: 'Catat transaksi & rekening' },
 ];
 
 export function LoginView({ onLogin }: { onLogin: (user: FinanceUser) => void }) {
@@ -137,7 +134,7 @@ export function LoginView({ onLogin }: { onLogin: (user: FinanceUser) => void })
                 <input
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="contoh: bendahara1"
+                  placeholder="contoh: bendahara"
                   autoComplete="username"
                   className="w-full rounded-xl border border-slate-300 bg-white py-2.5 pl-9 pr-3 text-sm text-slate-800 placeholder:text-slate-400 focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-600/15"
                 />

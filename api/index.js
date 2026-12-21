@@ -30205,10 +30205,7 @@ function verifyToken(token) {
 }
 var ROLE_LEGACY_MAP = {
   super_admin: "Super Admin",
-  pimpinan: "Pimpinan Pesantren",
-  direktur: "Direktur",
-  bendahara: "Bendahara",
-  auditor: "Auditor"
+  bendahara: "Bendahara"
 };
 function roleDisplayName(code) {
   return ROLE_LEGACY_MAP[code] || code;
@@ -31871,7 +31868,7 @@ transactionsRouter.post(
 );
 transactionsRouter.post(
   "/transactions/:id/approve",
-  requireRoles("super_admin", "pimpinan", "direktur"),
+  requireRoles("super_admin"),
   async (req, res) => {
     try {
       const result = await withTransaction(async (client) => {
@@ -31917,7 +31914,7 @@ transactionsRouter.post(
 );
 transactionsRouter.post(
   "/transactions/:id/reject",
-  requireRoles("super_admin", "pimpinan", "direktur"),
+  requireRoles("super_admin"),
   async (req, res) => {
     try {
       await withTransaction(async (client) => {
@@ -33086,7 +33083,7 @@ operationsRouter.post(
 );
 operationsRouter.get(
   "/audit-logs",
-  requireRoles("super_admin", "auditor", "pimpinan", "direktur"),
+  requireRoles("super_admin"),
   async (req, res) => {
     try {
       const { search, action, user, from, to, limit } = req.query;

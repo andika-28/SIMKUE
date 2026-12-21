@@ -569,7 +569,7 @@ transactionsRouter.post(
 // ---------- Approve -> post journal ----------
 transactionsRouter.post(
   '/transactions/:id/approve',
-  requireRoles('super_admin', 'pimpinan', 'direktur'),
+  requireRoles('super_admin'),
   async (req: Request, res: Response) => {
     try {
       const result = await withTransaction(async (client) => {
@@ -613,7 +613,7 @@ transactionsRouter.post(
 // ---------- Reject ----------
 transactionsRouter.post(
   '/transactions/:id/reject',
-  requireRoles('super_admin', 'pimpinan', 'direktur'),
+  requireRoles('super_admin'),
   async (req: Request, res: Response) => {
     try {
       await withTransaction(async (client) => {

@@ -748,7 +748,7 @@ operationsRouter.post(
 // ==========================================
 operationsRouter.get(
   '/audit-logs',
-  requireRoles('super_admin', 'auditor', 'pimpinan', 'direktur'),
+  requireRoles('super_admin'),
   async (req: Request, res: Response) => {
     try {
       const { search, action, user, from, to, limit } = req.query as Record<string, string>;

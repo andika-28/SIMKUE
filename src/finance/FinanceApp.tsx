@@ -117,7 +117,7 @@ const ALL_NAV: NavItem[] = [
   {
     id: 'Audit Trail', label: 'Audit Trail', icon: History, group: 'SISTEM',
     title: 'Audit Trail', subtitle: 'Jejak audit seluruh aktivitas penting yang tidak dapat diubah atau dihapus.',
-    visible: (u) => ['super_admin', 'pimpinan', 'direktur', 'auditor'].includes(u.roleCode) || hasPermission(u.permissions, 'audit.view', u.roleCode),
+    visible: (u) => u.roleCode === 'super_admin' || hasPermission(u.permissions, 'audit.view', u.roleCode),
   },
   {
     id: 'Pengaturan Sistem', label: 'Pengaturan Sistem', icon: Settings, group: 'SISTEM',

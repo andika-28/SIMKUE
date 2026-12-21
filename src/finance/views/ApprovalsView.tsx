@@ -82,7 +82,7 @@ export function ApprovalsView({
     <div className="space-y-5">
       <SectionHeader
         title="Persetujuan Transaksi"
-        subtitle="Alur: Bendahara membuat transaksi Draft → mengajukan → Pimpinan/Direktur memeriksa → disetujui dan jurnal otomatis diposting."
+        subtitle="Opsional — aktif bila wajib persetujuan dinyalakan di Pengaturan Sistem. Alur: Bendahara membuat transaksi Draft → mengajukan → Admin memeriksa → disetujui dan jurnal otomatis diposting."
         actions={<Button size="sm" variant="secondary" icon={RefreshCw} onClick={load}>Muat ulang</Button>}
       />
 
@@ -96,7 +96,7 @@ export function ApprovalsView({
       {!canDecide && (
         <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
           <ShieldCheck className="h-4 w-4 text-slate-400" />
-          Peran Anda ({user.roleName}) hanya dapat melihat antrean persetujuan. Keputusan persetujuan dilakukan oleh Pimpinan, Direktur, atau Super Admin.
+          Peran Anda ({user.roleName}) hanya dapat melihat antrean persetujuan. Keputusan persetujuan dilakukan oleh Super Admin.
         </div>
       )}
 

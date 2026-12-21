@@ -699,7 +699,7 @@ export function TransactionsView({
               )}
             </div>
             <div className="rounded-xl border border-emerald-100 bg-emerald-50/60 px-3 py-2.5 text-[11px] text-emerald-800">
-              <b>Jurnal otomatis:</b> {isIncome ? 'Debit Rekening tujuan / Kredit akun pendapatan kategori.' : 'Debit akun beban kategori / Kredit Rekening asal.'} Transaksi tersimpan sebagai Draft lalu diajukan untuk persetujuan.
+              <b>Jurnal otomatis:</b> {isIncome ? 'Debit Rekening tujuan / Kredit akun pendapatan kategori.' : 'Debit akun beban kategori / Kredit Rekening asal.'}{master.settings?.finance_config?.approval_required !== false ? ' Transaksi tersimpan sebagai Draft lalu diajukan untuk persetujuan.' : ' Transaksi langsung diposting ke jurnal.'}
             </div>
           </div>
         ) : (

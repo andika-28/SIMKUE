@@ -186,16 +186,6 @@ const PERMISSIONS: [string, string, string][] = [
 
 const ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
   super_admin: '*',
-  pimpinan: [
-    'dashboard.view', 'transactions.view', 'transactions.approve', 'journals.view', 'ledger.view',
-    'accounts.view', 'cashbank.view', 'budgets.view', 'assets.view', 'approvals.view', 'approvals.decide',
-    'reports.view', 'reports.export', 'audit.view',
-  ],
-  direktur: [
-    'dashboard.view', 'transactions.view', 'transactions.approve', 'journals.view', 'ledger.view',
-    'accounts.view', 'cashbank.view', 'budgets.view', 'assets.view', 'approvals.view', 'approvals.decide',
-    'reports.view', 'reports.export', 'audit.view',
-  ],
   bendahara: [
     'dashboard.view', 'transactions.view', 'transactions.create', 'transactions.submit',
     'transactions.reverse', 'journals.view', 'journals.create', 'ledger.view', 'accounts.view',
@@ -203,20 +193,11 @@ const ROLE_PERMISSIONS: Record<string, string[] | '*'> = {
     'budgets.manage', 'assets.view', 'assets.manage', 'approvals.view', 'reports.view', 'reports.export',
     'attachments.manage',
   ],
-  auditor: [
-    'dashboard.view', 'transactions.view', 'journals.view', 'ledger.view', 'accounts.view',
-    'cashbank.view', 'budgets.view', 'assets.view', 'approvals.view', 'reports.view', 'reports.export',
-    'audit.view',
-  ],
 };
 
 const SEED_PROFILES: [string, string, string, string, string, string | null, string, string, string][] = [
   ['admin', 'admin123', 'Ahmad Fauzi', 'Kepala IT & Admin Sistem', 'super_admin', null, 'admin@raudhatussalam.sch.id', '0812-7890-1234', 'AF'],
-  ['pimpinan', 'pimpinan123', 'KH. Syarifuddin', 'Pimpinan Pondok Pesantren', 'pimpinan', null, 'pimpinan@raudhatussalam.sch.id', '0811-2345-6789', 'KS'],
-  ['direktur', 'direktur123', 'Ust. M. Fadhil', 'Direktur Pendidikan', 'direktur', 'MTS', 'direktur@raudhatussalam.sch.id', '0812-9012-3456', 'MF'],
-  ['bendahara1', 'bendahara123', 'Siti Rahmawati', 'Bendahara Pesantren', 'bendahara', 'PST', 'bendahara1@raudhatussalam.sch.id', '0813-4567-8901', 'SR'],
-  ['bendahara2', 'bendahara123', 'Nurul Hidayah', 'Bendahara MTs', 'bendahara', 'MTS', 'bendahara2@raudhatussalam.sch.id', '0821-6789-0123', 'NH'],
-  ['auditor', 'auditor123', 'Ust. Zulkifli, S.Kom', 'Auditor Internal', 'auditor', null, 'auditor@raudhatussalam.sch.id', '0852-1111-2222', 'ZA'],
+  ['bendahara', 'bendahara123', 'Siti Rahmawati', 'Bendahara Pesantren', 'bendahara', null, 'bendahara@raudhatussalam.sch.id', '0813-4567-8901', 'SR'],
 ];
 
 async function createSchema(client: any) {
@@ -537,11 +518,8 @@ async function createSchema(client: any) {
 async function seed(client: any) {
   // Roles
   const roles: [string, string, string][] = [
-    ['super_admin', 'Super Admin', 'Mengelola seluruh sistem, pengguna, COA, dan konfigurasi.'],
-    ['pimpinan', 'Pimpinan Pesantren', 'Melihat seluruh dashboard dan laporan, menyetujui transaksi, memantau semua unit.'],
-    ['direktur', 'Direktur', 'Melihat laporan, memantau unit kewenangannya, menyetujui transaksi sesuai otorisasi.'],
-    ['bendahara', 'Bendahara', 'Mencatat pemasukan dan pengeluaran, mengelola rekening yang ditugaskan.'],
-    ['auditor', 'Auditor', 'Melihat transaksi, memeriksa jurnal, dan mengakses audit trail tanpa hak mengubah.'],
+    ['super_admin', 'Super Admin', 'Mengelola seluruh sistem, pengguna, COA, persetujuan, dan konfigurasi.'],
+    ['bendahara', 'Bendahara', 'Mencatat pemasukan dan pengeluaran, mengelola rekening, anggaran, dan aset.'],
   ];
   for (const [code, name, description] of roles) {
     await client.query(
@@ -701,7 +679,7 @@ async function seed(client: any) {
       kemenagSk: 'Kd.04.06/4/PP.00.7/1842/2014',
     }],
     ['finance_config', {
-      approval_required: true,
+      approval_required: false,
       low_balance_threshold: 1000000,
       budget_warning_threshold: 80,
       fiscal_year: '2026/2027',

@@ -214,7 +214,7 @@ export function UsersView({
                           </div>
                         </td>
                         <td className="px-4 py-2.5">
-                          <Badge tone={p.roleCode === 'super_admin' ? 'amber' : p.roleCode === 'pimpinan' || p.roleCode === 'direktur' ? 'purple' : p.roleCode === 'auditor' ? 'slate' : 'sky'}>
+                          <Badge tone={p.roleCode === 'super_admin' ? 'amber' : 'sky'}>
                             {p.roleName || p.roleCode}
                           </Badge>
                         </td>
@@ -319,7 +319,7 @@ export function UsersView({
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Username" required>
-            <input value={form.username || ''} onChange={(e) => setForm({ ...form, username: e.target.value })} disabled={!!editing} placeholder="bendahara3" className={inputCls} />
+            <input value={form.username || ''} onChange={(e) => setForm({ ...form, username: e.target.value })} disabled={!!editing} placeholder="bendahara2" className={inputCls} />
           </Field>
           <Field label={editing ? 'Reset Password (Opsional)' : 'Password'} required={!editing} hint="Minimal 6 karakter; akan di-hash otomatis">
             <input type="password" value={form.password || ''} onChange={(e) => setForm({ ...form, password: e.target.value })} placeholder={editing ? 'Kosongkan jika tidak diubah' : '••••••'} className={inputCls} />
